@@ -289,3 +289,13 @@ _run_nav() {
     run "$PROJECT_ROOT/tmux-plugin/scripts/session-add.sh" --fork-dir /nonexistent/dir/xyz --print-id
     [ "$status" -ne 0 ]
 }
+
+@test "list_live_claude_processes: skips bg helpers and keeps a missing cwd empty" {
+    _write_live_json "$$" "$UUID_A" "/home/x/proj" bg
+    run list_live_claude_processes
+    [ -z "$output" ]
+    printf '{"pid":%s,"sessionId":"%s","kind":"interactive"}\n' "$$" "$UUID_B" \
+        >"${CLAUDE_LIVE_SESSIONS_DIR}/$$.json"
+    run list_live_claude_processes
+    [ "$output" = "$UUID_B"$'\t'"$$"$'\t' ]
+}

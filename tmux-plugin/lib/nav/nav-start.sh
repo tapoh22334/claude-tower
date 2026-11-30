@@ -51,7 +51,9 @@ NAV_START_ERR=""
 _start_one_session() {
     local id="$1" err rc=0
     NAV_START_ERR=""
-    err=$(TOWER_QUIET_ERRORS=1 "$SCRIPT_DIR/session-restore.sh" "$id" \
+    # TOWER_START_DETACH: the restore returns once the tmux session exists
+    # and leaves the wait for the pane's shell to the background (#138).
+    err=$(TOWER_QUIET_ERRORS=1 TOWER_START_DETACH=1 "$SCRIPT_DIR/session-restore.sh" "$id" \
         2>&1 >/dev/null </dev/null) || rc=$?
     if ((rc != 0)); then
         [[ -n "$err" ]] && printf '%s\n' "$err" >&2

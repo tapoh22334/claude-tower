@@ -1673,10 +1673,6 @@ start_claude_session() {
     # The project is remembered from here on, with or without sessions.
     register_project "$working_dir" || true
 
-    _wait_for_shell_ready "$session_id"
-    session_tmux send-keys -t "$session_id" C-l
-    _wait_for_shell_ready "$session_id"
-
     local claude_cmd
     if [[ "$mode" == "resume" ]]; then
         # Resume the session the user was last in there, which after a
@@ -1693,9 +1689,43 @@ start_claude_session() {
             claude_cmd+=" \"\$(cat $(printf '%q' "$prompt_file"))\""
         fi
     fi
-    session_tmux send-keys -t "$session_id" "$claude_cmd" C-m
+    if [[ -n "${TOWER_START_DETACH:-}" ]]; then
+        # The caller cannot wait: Navigator's r holds the key loop while it
+        # runs, and a login shell can take six seconds to show its prompt
+        # (#138). Everything that can fail visibly has been checked above;
+        # what is left is waiting and typing, so it goes to the background.
+        # Its output goes nowhere: a caller reading this function's output
+        # through $(...) would otherwise wait for the background to finish.
+        # It ignores SIGHUP: it shares the Navigator pane's terminal, and a
+        # respawned or closed pane would otherwise kill it before it types,
+        # leaving a bare shell where claude should be. disown alone does not
+        # stop that signal.
+        (
+            trap '' HUP
+            set +e
+            _type_claude_command "$session_id" "$claude_cmd" ||
+                _log_to_file "WARN" "Could not type claude into $session_id"
+        ) </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+    else
+        _type_claude_command "$session_id" "$claude_cmd"
+    fi
 
     handle_success "Session started: ${claude_id:0:7}"
+}
+
+# Wait for the new pane's shell, clear it, and type command $2 into session
+# $1. Split from start_claude_session so the wait can run in the background.
+_type_claude_command() {
+    local session_id="$1" claude_cmd="$2"
+    _wait_for_shell_ready "$session_id"
+    session_tmux send-keys -t "$session_id" C-l || return 1
+    _wait_for_shell_ready "$session_id"
+    # C-u drops anything already on the line: with the wait in the
+    # background, the user can enter the pane and type before this runs, and
+    # the command would be appended to their text.
+    session_tmux send-keys -t "$session_id" C-u || return 1
+    session_tmux send-keys -t "$session_id" "$claude_cmd" C-m
 }
 
 # Restore a dormant session (resume in its jsonl-derived launch cwd).
