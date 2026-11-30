@@ -133,8 +133,9 @@ teardown() {
     # Should use session_tmux for new-session
     [[ "$func_def" == *"session_tmux new-session"* ]]
 
-    # Should use session_tmux for send-keys
-    [[ "$func_def" == *"session_tmux send-keys"* ]]
+    # Should use session_tmux for send-keys, in _type_claude_command (#138)
+    [[ "$func_def" == *"_type_claude_command"* ]]
+    [[ "$(declare -f _type_claude_command)" == *"session_tmux send-keys"* ]]
 }
 
 # ============================================================================

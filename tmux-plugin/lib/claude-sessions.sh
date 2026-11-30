@@ -554,14 +554,29 @@ list_addable_sessions() {
 # the recorded id when argv is unreadable (a foreign-owned /proc entry) or
 # carries no --resume.
 _live_session_id() {
-    local pid="$1" recorded="$2" argv rid
-    argv=$(tr '\0' '\n' < "/proc/${pid}/cmdline" 2>/dev/null) || { echo "$recorded"; return 0; }
-    rid=$(grep -A1 -x -F -- '--resume' <<<"$argv" | tail -1)
-    if [[ "$rid" =~ ^[0-9a-fA-F-]{36}$ ]]; then
-        echo "$rid"
-    else
-        echo "$recorded"
-    fi
+    _set_live_session_id "$1" "$2"
+    echo "$LIVE_SESSION_ID"
+}
+
+# Same, into LIVE_SESSION_ID, with no fork: the process table asks this once
+# per live claude, and a $(...) per process made `r` and every list build
+# wait seconds on a machine with forty of them (#138). The id after the last
+# --resume wins, as it does on claude's own command line.
+LIVE_SESSION_ID=""
+_set_live_session_id() {
+    local pid="$1" i rid="" a
+    local -a argv=()
+    LIVE_SESSION_ID="$2"
+    [[ -r "/proc/${pid}/cmdline" ]] || return 0
+    # read -d '' rather than mapfile -d, which needs bash 4.4.
+    while IFS= read -r -d '' a; do
+        argv+=("$a")
+    done 2>/dev/null <"/proc/${pid}/cmdline" || true
+    for ((i = 0; i + 1 < ${#argv[@]}; i++)); do
+        [[ "${argv[$i]}" == --resume ]] && rid="${argv[$((i + 1))]}"
+    done
+    [[ "$rid" =~ ^[0-9a-fA-F-]{36}$ ]] && LIVE_SESSION_ID="$rid"
+    return 0
 }
 
 # ----------------------------------------------------------------------------
@@ -688,27 +703,29 @@ _pid_in_tower_pane() {
 # (`claude bg-spare`, bg-pty-host) — they carry a sessionId and cwd like any
 # session, but they are infrastructure: nothing a user can attach to or would
 # recognise as work in their project.
+#
+# Builtins only, no fork per file: read, [[ =~ ]] and _set_live_session_id.
+# The forking version took two seconds for forty live processes, and `r`
+# waited on it before every start (#138).
 list_live_claude_processes() {
-    local f pid line sid cwd kind
+    local f pid line sid cwd
+    local re_kind='"kind":"([^"]*)"' re_sid='"sessionId":"([^"]*)"' re_cwd='"cwd":"([^"]*)"'
     for f in "$CLAUDE_LIVE_SESSIONS_DIR"/*.json; do
         [[ -f "$f" ]] || continue
         pid="${f##*/}"
         pid="${pid%.json}"
         [[ "$pid" =~ ^[0-9]+$ ]] || continue
         kill -0 "$pid" 2>/dev/null || continue
-        line=$(head -c 2000 -- "$f" 2>/dev/null) || continue
-        kind=$(grep -o '"kind":"[^"]*"' <<<"$line") || kind=""
-        kind="${kind#\"kind\":\"}"
-        kind="${kind%\"}"
-        [[ "$kind" == "bg" ]] && continue
-        sid=$(grep -o '"sessionId":"[^"]*"' <<<"$line") || continue
-        sid="${sid#\"sessionId\":\"}"
-        sid="${sid%\"}"
-        sid=$(_live_session_id "$pid" "$sid")
-        cwd=$(grep -o '"cwd":"[^"]*"' <<<"$line") || cwd=""
-        cwd="${cwd#\"cwd\":\"}"
-        cwd="${cwd%\"}"
-        printf '%s\t%s\t%s\n' "$sid" "$pid" "$cwd"
+        line=""
+        # read returns 1 at end of file, which is the usual case here.
+        IFS= read -r -d '' -n 2000 line 2>/dev/null <"$f" || true
+        [[ "$line" =~ $re_kind && "${BASH_REMATCH[1]}" == bg ]] && continue
+        [[ "$line" =~ $re_sid ]] || continue
+        sid="${BASH_REMATCH[1]}"
+        cwd=""
+        [[ "$line" =~ $re_cwd ]] && cwd="${BASH_REMATCH[1]}"
+        _set_live_session_id "$pid" "$sid"
+        printf '%s\t%s\t%s\n' "$LIVE_SESSION_ID" "$pid" "$cwd"
     done
     return 0
 }

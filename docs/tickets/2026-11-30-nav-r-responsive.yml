@@ -1,0 +1,27 @@
+# Navigator の r が操作を数秒止める不具合。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-11-30-nav-r-responsive.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: nav-r-responsive
+    issue: 138
+    title: Navigator の r で休眠中のセッションを起動したら、すぐに一覧を操作できるようにする
+    labels:
+      - kind::bug
+    body: |
+      ## やること
+      Navigator の行で `r` を押すと、一覧がキーを受け付けない状態が 1 本あたり約 5〜6 秒続く。プロジェクトの行で押すと、休眠中のセッションの数だけ長くなる。`r` は一覧にフォーカスを残したまま続けて起動するためのキーなので、この待ち時間はキーの目的と合わない。起動が始まったことを行の表示で示したら、すぐに一覧の操作に戻れるようにする。
+
+      2026-11-30 に nuc11 で測った内訳は次のとおりである。
+
+      - プロセス表の取得(`list_live_claude_processes`)に約 2 秒かかる。`~/.claude/sessions/*.json` の 42 件のそれぞれで `head`・`grep`・`tr` などを fork している。
+      - `session-restore.sh` に約 3.8 秒かかり、そのうち約 3 秒はシェルの起動の待機(`_wait_for_shell_ready`)である。新しい pane の zsh はプロンプトが表示されるまで約 5.9 秒かかり、3 秒の上限で打ち切られている。
+
+      ## 完了条件
+      - [ ] 休眠中のセッションの行で `r` を押してから、一覧が次のキーを受け付けるまでが 1 秒未満になる
+      - [ ] 起動の前に検出できる失敗(transcript がない・ディレクトリがない・claude が見つからない)は、これまでどおり一覧の下に理由が表示される
+      - [ ] シェルの準備が済んだあと、起動したセッションで `claude --resume` が実行される

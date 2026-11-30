@@ -65,8 +65,11 @@ setup() {
 
 @test "start_claude_session: uses session_tmux for send-keys" {
     local func_def
+    # The typing moved to _type_claude_command so it can run in the
+    # background (#138); start_claude_session calls it.
     func_def=$(declare -f start_claude_session)
-
+    [[ "$func_def" == *"_type_claude_command"* ]]
+    func_def=$(declare -f _type_claude_command)
     [[ "$func_def" == *"session_tmux send-keys"* ]]
 }
 
