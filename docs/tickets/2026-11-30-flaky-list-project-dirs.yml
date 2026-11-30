@@ -1,0 +1,20 @@
+# 全体実行でだけ失敗した list_project_dirs のテストについて、対応が要るかを調べる件。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-11-30-flaky-list-project-dirs.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - issue: 135
+    title: list_project_dirs のテストが全体実行でだけ失敗する原因を調べる
+    labels: [triage, kind::bug]
+    body: |
+      ## 観測したこと
+      2026-11-26 に #133 の比較用として main(ab5a7e6 の直前)で `bats tests/` を直列に全体実行したとき、904 件中 1 件だけ失敗した。失敗したのは tests/test_session_dashboard.bats の「list_project_dirs: dedupes and orders by newest transcript」である。bats の出力は、失敗箇所を tests/test_tower_rename.bats の 98 行目と報告していた。同じブランチに #134 の変更を加えた全体実行(918 件)では失敗しなかった。2026-11-30 に main(feebade)でこのテストだけを 3 回実行したところ、3 回とも成功した。
+
+      ## 調べること
+      - 全体実行で再現するか。再現するなら、直前に実行されるテスト(test_tower_rename.bats など)が `CLAUDE_TOWER_TEST_ROOT` や `~/.claude/projects` の下に transcript を残し、並び順を変えていないか
+      - 失敗箇所が別のファイルとして報告された理由
+      - 再現しないなら、対応不要として閉じてよいか
