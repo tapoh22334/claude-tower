@@ -235,7 +235,7 @@ teardown() {
     source "$NAV" 2>/dev/null || true
     _fixture
     local line
-    line=$(grep -o 'j/k:nav[^$]*q:quit' "$PROJECT_ROOT/tmux-plugin/lib/nav/nav-render.sh")
+    line=$(grep -o 'j/k:nav[^$]*:cmd' "$PROJECT_ROOT/tmux-plugin/lib/nav/nav-render.sh")
     [ "$(str_display_width "$line")" -le 80 ]
 }
 

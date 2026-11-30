@@ -153,6 +153,9 @@ main_loop() {
     # writing the cursor. Claiming here (not at source time) keeps one-shot
     # helpers that source this file from stealing the claim.
     claim_nav_state
+    # A Navigator that died while its `:` history was showing a run must not
+    # leave this one's view pane on that run.
+    quick_view_clear
 
     # Initial build is synchronous so the first frame is correct, then seed
     # the cache from it. From here on the refresh tick only loads the cache
@@ -197,7 +200,7 @@ main_loop() {
         # Wait for input with timeout (short tick so the spinner turns).
         # nav_read_key guards against the orphaned-terminal busy-loop: rc 2
         # means the pane is gone and we must exit rather than spin forever.
-        local key="" read_rc=0 doomed="" doomed_row="" queue_rc=0
+        local key="" read_rc=0 doomed="" doomed_row=""
         nav_read_key key "$TICK_INTERVAL" || read_rc=$?
         [[ $read_rc -eq 2 ]] && exit 0
         if [[ $read_rc -eq 0 ]]; then
@@ -217,6 +220,13 @@ main_loop() {
             # always mean next/prev match, on every kind of row.
             if [[ "$key" == "/" ]]; then
                 search_prompt "$selected_index"
+                selected_index=$NAV_NEW_INDEX
+                continue
+            fi
+            # `:` is vim's command line: a built-in (`:q`) or an
+            # instruction run by Claude in the background (nav-quick.sh).
+            if [[ "$key" == ":" ]]; then
+                quick_prompt "$selected_index"
                 selected_index=$NAV_NEW_INDEX
                 continue
             fi
@@ -333,12 +343,8 @@ main_loop() {
                     # follows whatever the queue left in the selection file,
                     # so the row the user picked there is the row under the
                     # cursor here — screen and state agree.
-                    queue_rc=0
-                    switch_to_queue || queue_rc=$?
+                    switch_to_queue || true
                     _return_from_subflow
-                    if [[ $queue_rc -eq $QUEUE_EXIT_QUIT ]]; then
-                        quit_navigator
-                    fi
                     # The list arrays are as old as the moment w was pressed;
                     # the cache may have moved on (a rebuild finished, a
                     # session was added from the CLI) and the queue can have
@@ -353,9 +359,8 @@ main_loop() {
                     show_help
                     _return_from_subflow
                     ;;
-                q | Q)
-                    quit_navigator
-                    ;;
+                # No q: quitting is `:q` (value/006-nav-quick-command), so a
+                # stray q never closes the Navigator.
             esac
         else
             # Timeout tick - advance the spinner; refresh the session list
@@ -373,6 +378,7 @@ main_loop() {
             fi
             _load_session_state || build_session_list
             _spawn_background_rebuild
+            _quick_refresh_notice
 
             # A view (Tile/Tail) may have moved the selection while this loop
             # sat detached; it writes the file, not our index. Follow it, or

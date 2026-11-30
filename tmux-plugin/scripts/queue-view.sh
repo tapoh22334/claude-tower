@@ -15,14 +15,12 @@
 #
 # Exit codes tell the list loop what to do next:
 #   0  back to list mode (selection already written)
-#   3  the user pressed q: quit the Navigator
 #
 # Key bindings:
 #   j/↓ k/↑   Move selection (wraps)
 #   g / G     First / last
 #   1-9       Pick + return to list view
 #   Enter/Tab Return to list view with current selection
-#   q         Quit Navigator
 
 set -uo pipefail
 
@@ -39,7 +37,6 @@ source "$SCRIPT_DIR/../lib/queue-load.sh"
 REFRESH_INTERVAL="${TOWER_QUEUE_REFRESH:-2}"
 # How often the key loop checks a running reload for its result.
 readonly RELOAD_POLL=0.1
-readonly QUEUE_EXIT_QUIT=3
 
 readonly NC=$'\033[0m'
 readonly BOLD=$'\033[1m'
@@ -58,7 +55,7 @@ readonly Q_MAX_WIDTH="${TOWER_LIST_MAX_WIDTH:-80}"
 readonly Q_AGE_COL=6
 # The project column grows to its longest name, up to this many cells.
 readonly Q_PROJECT_MAX=16
-readonly Q_KEYS="j/k move  1-9 open  Enter list  q quit"
+readonly Q_KEYS="j/k move  1-9 open  Enter list"
 
 # State: parallel arrays, already ordered (most recent wait first).
 QUEUE_IDS=()
@@ -273,14 +270,6 @@ return_to_list_view() {
     exit 0
 }
 
-# q in the queue means "quit the Navigator", but the queue is not the one to
-# do it — it is a mode of the list pane, and the list loop owns the exit
-# (it knows the caller session and how to hand the client back). Report it.
-quit_navigator() {
-    cleanup
-    exit "$QUEUE_EXIT_QUIT"
-}
-
 # Publish the row under the cursor and point the view pane at it, so the
 # right-hand pane shows that session while the user is still deciding. Same
 # contract as list mode's j/k: writing the file alone is not enough, because
@@ -339,7 +328,6 @@ handle_key() {
             if ((count > 0)); then return_to_list_view "${QUEUE_IDS[$SELECTED_INDEX]}"; fi
             return_to_list_view ""
             ;;
-        q) quit_navigator ;;
     esac
     return 0
 }

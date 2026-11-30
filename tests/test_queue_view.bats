@@ -139,7 +139,7 @@ _run_queue() {
         printf "%s" "$last"
     '
     [ "$status" -eq 0 ]
-    [[ "$output" == *"q quit"*"SENTINEL"* ]]
+    [[ "$output" == *"Enter list"*"SENTINEL"* ]]
 }
 
 @test "build_queue_frame: fills the terminal height so the key help sits on the bottom line" {
@@ -233,20 +233,6 @@ _run_queue() {
     [ "$output" = "ran-in-pane" ]
 }
 
-@test "navigator-list.sh: switch_to_queue reports the queue's quit code to the loop" {
-    local fake="$BATS_TEST_TMPDIR/fakescripts"
-    mkdir -p "$fake"
-    printf '#!/usr/bin/env bash\nexit 3\n' >"$fake/queue-view.sh"
-    chmod +x "$fake/queue-view.sh"
-    run bash -c '
-        source "'"$PROJECT_ROOT"'/tmux-plugin/scripts/navigator-list.sh"
-        set +e
-        SCRIPT_DIR="'"$fake"'"
-        switch_to_queue
-    '
-    [ "$status" -eq 3 ]
-}
-
 @test "navigator-list.sh: the w handler resyncs the cursor from the selection after the queue" {
     # The queue writes the chosen id to the selection file; the loop must read
     # it back into selected_index, or the highlight stays where it was before
@@ -255,7 +241,8 @@ _run_queue() {
     [ "$status" -eq 0 ]
     [[ "$output" == *"_return_from_subflow"* ]]
     [[ "$output" == *'selected_index=$(get_selection_index)'* ]]
-    [[ "$output" == *"quit_navigator"* ]]
+    # There is no quitting from the queue any more (:q lives in the list).
+    [[ "$output" != *"quit_navigator"* ]]
     # And the view pane must be pointed at that row: the queue's last redirect
     # may have raced its own exit, and the arrays must be fresh first.
     [[ "$output" == *"_load_session_state"* ]]
@@ -284,18 +271,6 @@ _shadow_tmux() {
     '
     [ "$status" -eq 0 ]
     [[ "$output" == *"rc=0 sel=tower_picked"* ]]
-    [ ! -f "$BATS_TEST_TMPDIR/tmux.log" ]
-}
-
-@test "queue-view.sh: quit_navigator exits with the quit code without attaching" {
-    _shadow_tmux
-    run env PATH="$BATS_TEST_TMPDIR/bin:$PATH" bash -c '
-        export CLAUDE_TOWER_NAV_STATE_DIR="'"$BATS_TEST_TMPDIR"'/state"
-        source "'"$PROJECT_ROOT"'/tmux-plugin/scripts/queue-view.sh"
-        set +e
-        quit_navigator
-    '
-    [ "$status" -eq 3 ]
     [ ! -f "$BATS_TEST_TMPDIR/tmux.log" ]
 }
 
