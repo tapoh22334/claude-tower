@@ -49,9 +49,10 @@ quick_list_runs() {
     local -a all=()
     QUICK_IDS=()
     [[ -d "$QUICK_DIR" ]] || return 0
-    for d in "$QUICK_DIR"/*/; do
+    # No trailing slash in the pattern: it would compare "id/" with
+    # "id-2/", and "-" sorts before "/", putting a same-second suffix first.
+    for d in "$QUICK_DIR"/*; do
         [[ -d "$d" ]] || continue
-        d="${d%/}"
         all+=("${d##*/}")
     done
     for ((i = ${#all[@]} - 1; i >= 0; i--)); do
