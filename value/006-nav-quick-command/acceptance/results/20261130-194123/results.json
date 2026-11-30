@@ -1,0 +1,156 @@
+{
+ "run": "20261130-194123",
+ "runner": "bats tests/test_acceptance_006.bats",
+ "scenarios": [
+  {
+   "name": "指示を書いて Enter を押すと、入力欄が閉じて実行が始まり、一覧には何も加わらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-001",
+    "REQ-006-002",
+    "REQ-006-007"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "バックグラウンドの Claude はカーソル行のディレクトリで起動し、指示とカーソル行の情報を受け取る",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-003",
+    "REQ-006-025"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "プロジェクト行では、そのプロジェクトのディレクトリで起動する",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-003"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "バックグラウンドの Claude は Tower の CLI と読み取りだけを許可されて起動する",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-004"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "Esc・空の入力欄での Backspace・空の Enter では何も実行しない",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-020",
+    "REQ-006-021"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "Navigator が終了しても実行は続く",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-022"
+   ],
+   "userflow": "UF-006-001"
+  },
+  {
+   "name": "失敗した実行は記録され、一覧の下端に一行で表示される",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-005",
+    "REQ-006-006"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "拒否された操作がある実行は失敗として扱う",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-006"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "Claude が指示を果たせなかったと報告した実行は失敗として扱う",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-006"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "結果を書かずに消えたプロセスの回は失敗になる",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-023"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "入力欄を開くと失敗の通知が消える",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-011"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "↑ と ↓ で過去の指示をたどり、状態と時刻が表示される",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-008"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "履歴をたどる間は右ペインがその回の結果を表示し、閉じると戻る",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-009",
+    "REQ-006-010"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "結果を表示したまま終了した Navigator の跡は、次の Navigator に残らない",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-024"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "記録は新しい順に 100 回分まで残る",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-026"
+   ],
+   "userflow": "UF-006-002"
+  },
+  {
+   "name": "\":q\" で Navigator が終了する",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-012"
+   ],
+   "userflow": "UF-006-003"
+  },
+  {
+   "name": "一覧と各ビューの q では終了しない",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-013"
+   ],
+   "userflow": "UF-006-003"
+  },
+  {
+   "name": "ヘルプが \":\" の使い方を示し、80×24 に収まる",
+   "status": "pass",
+   "requirements": [
+    "REQ-006-014"
+   ],
+   "userflow": "UF-006-001"
+  }
+ ]
+}

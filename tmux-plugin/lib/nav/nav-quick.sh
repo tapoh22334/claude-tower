@@ -43,16 +43,50 @@ _quick_refresh_notice() {
 _quick_footer() {
     NAV_QUICK_FOOTER=""
     [[ $NAV_QUICK_PROMPT -eq 1 ]] || return 1
-    local text="$NAV_QUICK_INPUT" tag="" w
+    local text="$NAV_QUICK_INPUT" tag=""
     [[ -n "$NAV_QUICK_TAG" ]] && tag="  $NAV_QUICK_TAG"
-    w=$(str_display_width "$text")
-    while ((w > 40)); do
-        text="${text:1}"
-        w=$(str_display_width "$text")
-        ((w <= 39)) && text="…$text" && break
-    done
+    _quick_tail "$text" 40
+    text="$QUICK_TAIL"
     NAV_QUICK_FOOTER=":${text}▏${tag}  ↵:run ↑↓:history esc:cancel"
     return 0
+}
+
+# The last $2 cells of $1, into QUICK_TAIL; "…" + the last $2-1 cells when
+# it is longer. Runs on every key while the prompt is open, so one pass over
+# the bytes and no fork (cell widths as _utf8_walk counts them).
+QUICK_TAIL=""
+_quick_tail() {
+    local LC_ALL=C
+    local s="$1" max="$2" i=0 n lead nb cw total=0
+    local -a starts=() widths=()
+    n=${#s}
+    while ((i < n)); do
+        printf -v lead '%d' "'${s:$i:1}"
+        ((lead < 0)) && lead=$((lead + 256))
+        if ((lead < 0x80)); then
+            nb=1 cw=1
+        elif ((lead < 0xE0)); then
+            nb=2 cw=1
+        elif ((lead < 0xF0)); then
+            nb=3 cw=2
+        else
+            nb=4 cw=2
+        fi
+        starts+=("$i")
+        widths+=("$cw")
+        total=$((total + cw))
+        i=$((i + nb))
+    done
+    if ((total <= max)); then
+        QUICK_TAIL="$s"
+        return 0
+    fi
+    local k=0
+    while ((total > max - 1)); do
+        total=$((total - widths[k]))
+        k=$((k + 1))
+    done
+    QUICK_TAIL="…${s:${starts[$k]}}"
 }
 
 # "✓ 12:03" for run $1, into NAV_QUICK_TAG.
@@ -66,7 +100,9 @@ _quick_tag() {
     esac
     _quick_read "$QUICK_DIR/$1/started" && started="$QUICK_LINE" || started=""
     if [[ "$started" =~ ^[0-9]+$ ]]; then
-        printf -v NAV_QUICK_TAG '%s %(%H:%M)T' "$mark" "$started"
+        _quick_strftime '%H:%M' "$started"
+        # shellcheck disable=SC2153 # set by _quick_strftime (lib/quick.sh)
+        NAV_QUICK_TAG="$mark $QUICK_TIME"
     else
         NAV_QUICK_TAG="$mark"
     fi
@@ -79,7 +115,7 @@ _quick_show_pos() {
     if ((NAV_QUICK_POS < 0)); then
         NAV_QUICK_INPUT="$NAV_QUICK_DRAFT"
         NAV_QUICK_TAG=""
-        quick_view_clear
+        quick_view_clear_mine
     else
         local id="${NAV_QUICK_HIST[$NAV_QUICK_POS]}"
         _quick_slurp "$QUICK_DIR/$id/prompt" || QUICK_TEXT=""
@@ -121,7 +157,7 @@ quick_prompt() {
     NAV_QUICK_NOTICE=""
     quick_mark_seen
     quick_list_runs
-    NAV_QUICK_HIST=("${QUICK_IDS[@]}")
+    NAV_QUICK_HIST=(${QUICK_IDS[@]+"${QUICK_IDS[@]}"})
     while true; do
         render_list "$sel"
         rc=0
@@ -198,7 +234,7 @@ _quick_close() {
     NAV_QUICK_POS=-1
     NAV_QUICK_HIST=()
     if ((had_view)); then
-        quick_view_clear
+        quick_view_clear_mine
         signal_view_update_async
     fi
 }

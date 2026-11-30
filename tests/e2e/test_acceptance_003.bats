@@ -354,7 +354,7 @@ _label_col() {
     [ "$(_meta_count)" -eq "$n" ]
     [ "$(get_nav_focus)" = "list" ]
     help=$(show_help </dev/null 2>/dev/null || true)
-    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab / t" "  w  " "?  " "q  Quit"; do
+    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab/t/w" ": text" "? this help" ":q quit"; do
         [[ "$help" == *"$k"* ]] || { echo "help lacks [$k]"; return 1; }
     done
     footer=$(render_list 0 | tail -n 1)
@@ -362,7 +362,8 @@ _label_col() {
     [ "$(str_display_width "$footer")" -le 80 ]
     for k in $footer; do
         case "${k%%:*}" in
-            j/k | ↵ | / | f | a | c | D | t | w | '?' | q) ;;
+            # "" is ":cmd" (value/006: q moved to :q).
+            j/k | ↵ | / | f | a | c | D | t | w | '?' | '') ;;
             *) echo "footer key not in the set: $k"; return 1 ;;
         esac
     done

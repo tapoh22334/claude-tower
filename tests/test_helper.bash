@@ -22,6 +22,8 @@ export CLAUDE_TOWER_METADATA_DIR="${CLAUDE_TOWER_TEST_ROOT}/metadata"
 # wiped the user's cursor and caller file (and the live Navigator's owner claim
 # made move_selection/go_first/go_last fail for the tests) — #41.
 export CLAUDE_TOWER_NAV_STATE_DIR="${CLAUDE_TOWER_TEST_ROOT}/nav-state"
+# The `:` run record (lib/quick.sh); unset, the list would read the real one.
+export CLAUDE_TOWER_QUICK_DIR="${CLAUDE_TOWER_TEST_ROOT}/quick"
 
 # Keep tests off the sockets a real Tower is using, and off the real claude.
 #

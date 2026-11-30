@@ -81,7 +81,8 @@ rc=0
     printf '%s' "$prompt" | "$CLAUDE_BIN" "${args[@]}"
 ) >"$dir/result.json" 2>"$dir/stderr" || rc=$?
 
-printf '%(%s)T\n' -1 >"$dir/finished"
+_quick_now
+printf '%s\n' "$QUICK_NOW" >"$dir/finished"
 printf '%s\n' "$rc" >"$dir/exit"
 
 # ok only when all four agree: exit 0, no error in the result, nothing
@@ -94,7 +95,7 @@ if command -v jq >/dev/null 2>&1 &&
         [(.is_error // false), ((.permission_denials // []) | length),
          (if .structured_output.done == false then "no" else "yes" end)] | @tsv
     ' "$dir/result.json" 2>/dev/null) && [[ -n "$summary" ]]; then
-    IFS=$'\t' read -r is_error denied done <<<"$summary"
+    IFS=$'\t' read -r is_error denied did_all <<<"$summary"
     output=$(jq -r '
         (.structured_output.report // .result // "") +
         (if ((.permission_denials // []) | length) > 0 then
@@ -102,7 +103,7 @@ if command -v jq >/dev/null 2>&1 &&
                 ((.tool_input.command // .tool_input.file_path // (.tool_input | tostring)) | tostring)) | join("\n"))
          else "" end)
     ' "$dir/result.json" 2>/dev/null) || output=""
-    if [[ $rc -eq 0 && "$is_error" == false && "$denied" == 0 && "$done" == yes ]]; then
+    if [[ $rc -eq 0 && "$is_error" == false && "$denied" == 0 && "$did_all" == yes ]]; then
         status=ok
     fi
 else

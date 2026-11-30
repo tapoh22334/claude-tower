@@ -107,27 +107,54 @@ show_quick_card() {
         running) mark="⋯ running" ;;
         *) mark="✗ failed" ;;
     esac
-    _quick_read "$dir/started" && [[ "$QUICK_LINE" =~ ^[0-9]+$ ]] &&
-        printf -v when '%(%Y-%m-%d %H:%M)T' "$QUICK_LINE"
+    if _quick_read "$dir/started" && [[ "$QUICK_LINE" =~ ^[0-9]+$ ]]; then
+        _quick_strftime '%Y-%m-%d %H:%M' "$QUICK_LINE"
+        when="$QUICK_TIME"
+    fi
     IFS=$'\t' read -r row_id row_label row_dir <"$dir/row" 2>/dev/null || true
     _quick_slurp "$dir/prompt" || QUICK_TEXT=""
-    printf '\033[H'
-    echo "${eol}"
-    echo -e "  ${C_HEADER}:${QUICK_TEXT}${C_RESET}${eol}"
-    echo "${eol}"
-    echo "  State : ${mark}   ${when}${eol}"
-    echo "  Row   : ${row_label:-${row_id:-(none)}}${eol}"
-    echo "  Dir   : ${row_dir:-}${eol}"
-    echo "${eol}"
+
+    # Every line is cut to the pane width and the card to its height, and the
+    # last line has no newline: a card that ran past the bottom would scroll
+    # on each redraw and push the instruction and State lines out of sight,
+    # which are what someone looking at a failure needs first. Text from the
+    # run goes through %s, never echo -e: an instruction may contain "\c".
+    local cols rows width line ch cp cr
+    local -a lines=()
+    # The C_* colours hold backslash escapes meant for echo -e.
+    printf -v ch '%b' "$C_HEADER"
+    printf -v cp '%b' "$C_PANE"
+    printf -v cr '%b' "$C_RESET"
+    cols=$(_term_cols)
+    rows=$(_term_lines)
+    width=$((cols - 3))
+    ((width < 10)) && width=10
+    lines+=("")
+    lines+=("  ${ch}:$(truncate_display "$QUICK_TEXT" "$width")${cr}")
+    lines+=("")
+    lines+=("  State : ${mark}   ${when}")
+    lines+=("  Row   : $(truncate_display "${row_label:-${row_id:-(none)}}" $((width - 8)))")
+    lines+=("  Dir   : $(truncate_display "${row_dir:-}" $((width - 8)))")
+    lines+=("")
     if _quick_slurp "$dir/output"; then
-        local line
         while IFS= read -r line; do
-            echo "  ${line}${eol}"
+            # Most lines fit; measure only the ones that might not.
+            ((${#line} * 2 > width)) && line=$(truncate_display "$line" "$width")
+            lines+=("  ${line}")
         done <<<"$QUICK_TEXT"
     elif [[ "$QUICK_STATE" == running ]]; then
-        echo -e "  ${C_PANE}(still running — the result appears here when it ends)${C_RESET}${eol}"
+        lines+=("  ${cp}(still running — the result appears here when it ends)${cr}")
     fi
-    printf '\033[J'
+    if ((${#lines[@]} > rows)); then
+        lines=("${lines[@]:0:rows-1}")
+        lines+=("  ${cp}… (more lines in $dir/output)${cr}")
+    fi
+    printf '\033[H'
+    local i last=$((${#lines[@]} - 1))
+    for ((i = 0; i < last; i++)); do
+        printf '%s%s\n' "${lines[$i]}" "$eol"
+    done
+    printf '%s%s\033[J' "${lines[$last]}" "$eol"
 }
 
 # Show error message
@@ -293,9 +320,13 @@ main_loop() {
                     sleep 0.5
                     last_attached=""
                 else
-                    # After detach (via switch-client), re-check state on next iteration
+                    # attach returns only once the client is gone (the
+                    # Navigator moves it with switch-client, which does not
+                    # return). Forget the attach so a still-selected session
+                    # is attached again: the `:` history detaches the client
+                    # and may be closed before this loop ever drew its card.
                     info_log "Returned from session attachment"
-                    last_attached="$selected"
+                    last_attached=""
                 fi
             fi
         fi

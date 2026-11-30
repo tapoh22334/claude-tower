@@ -27,6 +27,20 @@
 QUICK_DIR="${CLAUDE_TOWER_QUICK_DIR:-$HOME/.claude-tower/quick}"
 QUICK_KEEP="${CLAUDE_TOWER_QUICK_KEEP:-100}"
 
+# Time without a fork where bash can (printf %(...)T is bash 4.2+; the
+# project supports 4.0). _quick_now sets QUICK_NOW to epoch seconds;
+# _quick_strftime FORMAT EPOCH sets QUICK_TIME.
+if printf -v QUICK_NOW '%(%s)T' -1 2>/dev/null && [[ "$QUICK_NOW" =~ ^[0-9]+$ ]]; then
+    _quick_now() { printf -v QUICK_NOW '%(%s)T' -1; }
+    _quick_strftime() { printf -v QUICK_TIME "%($1)T" "$2"; }
+else
+    _quick_now() { QUICK_NOW=$(date +%s); }
+    _quick_strftime() {
+        QUICK_TIME=$(date -d "@$2" "+$1" 2>/dev/null || date -r "$2" "+$1" 2>/dev/null)
+    }
+fi
+QUICK_TIME=""
+
 # Run ids, newest first, into QUICK_IDS. A glob, not ls: no fork, and the
 # names sort by time.
 QUICK_IDS=()
@@ -80,10 +94,9 @@ quick_state() {
         return 0
     fi
     # Just created: the worker has not written its pid yet.
-    local now
-    printf -v now '%(%s)T' -1
+    _quick_now
     if [[ ! -f "$dir/pid" ]] && _quick_read "$dir/started" &&
-        [[ "$QUICK_LINE" =~ ^[0-9]+$ ]] && ((now - QUICK_LINE < 10)); then
+        [[ "$QUICK_LINE" =~ ^[0-9]+$ ]] && ((QUICK_NOW - QUICK_LINE < 10)); then
         QUICK_STATE=running
     fi
     return 0
@@ -96,7 +109,8 @@ quick_find_unseen_failure() {
     local id n=0
     QUICK_UNSEEN=""
     quick_list_runs
-    for id in "${QUICK_IDS[@]}"; do
+    # ${a[@]+...}: an empty array is "unbound" under set -u before bash 4.4.
+    for id in ${QUICK_IDS[@]+"${QUICK_IDS[@]}"}; do
         ((n++ >= 20)) && break
         [[ -f "$QUICK_DIR/$id/seen" ]] && continue
         quick_state "$id"
@@ -112,7 +126,7 @@ quick_find_unseen_failure() {
 quick_mark_seen() {
     local id
     quick_list_runs
-    for id in "${QUICK_IDS[@]}"; do
+    for id in ${QUICK_IDS[@]+"${QUICK_IDS[@]}"}; do
         [[ -f "$QUICK_DIR/$id/seen" ]] && continue
         quick_state "$id"
         [[ "$QUICK_STATE" == failed ]] && : >"$QUICK_DIR/$id/seen" 2>/dev/null
@@ -139,14 +153,24 @@ quick_prune() {
 # stops it.
 quick_start() {
     local text="$1" row_id="$2" row_label="$3" row_dir="$4"
-    local id dir exec_sh
+    local base id dir exec_sh n=1
     exec_sh="${QUICK_EXEC:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" && pwd)/quick-exec.sh}"
-    printf -v id '%(%Y%m%d-%H%M%S)T-%s' -1 "$BASHPID"
+    _quick_now
+    _quick_strftime '%Y%m%d-%H%M%S' "$QUICK_NOW"
+    # The list loop is one process, so two runs sent within a second share
+    # time and pid. mkdir without -p claims the name; a taken one gets a
+    # suffix, which still sorts after it.
+    base="$QUICK_TIME-$$"
+    id="$base"
+    mkdir -p "$QUICK_DIR" || return 1
+    until mkdir "$QUICK_DIR/$id" 2>/dev/null; do
+        ((n++ < 100)) || return 1
+        id="$base-$n"
+    done
     dir="$QUICK_DIR/$id"
-    mkdir -p "$dir" || return 1
     printf '%s\n' "$text" >"$dir/prompt"
     printf '%s\t%s\t%s\n' "$row_id" "$row_label" "$row_dir" >"$dir/row"
-    printf '%(%s)T\n' -1 >"$dir/started"
+    printf '%s\n' "$QUICK_NOW" >"$dir/started"
     # Every inherited descriptor closed or pointed away (3 included: a test
     # harness waits on it), so nothing the Navigator holds keeps it alive.
     setsid "$exec_sh" "$dir" </dev/null >/dev/null 2>&1 3>&- &
@@ -180,11 +204,25 @@ quick_view_run() {
     QUICK_VIEW_RUN="$run"
 }
 
+# The list loop's pid. $$ is the script's own pid, which is the list loop:
+# quick_view_set is never called from a subshell.
 quick_view_set() {
     mkdir -p "${QUICK_VIEW_FILE%/*}" 2>/dev/null || true
-    printf '%s %s\n' "$BASHPID" "$1" >"$QUICK_VIEW_FILE"
+    printf '%s %s\n' "$$" "$1" >"$QUICK_VIEW_FILE"
 }
 
+# Remove the file whoever wrote it: a new list loop starting up clears what
+# a dead one left.
 quick_view_clear() {
     rm -f "$QUICK_VIEW_FILE" 2>/dev/null || true
+}
+
+# Remove the file only if this list loop wrote it, so closing the prompt in a
+# second Navigator never takes the view away from the one showing a run.
+quick_view_clear_mine() {
+    local pid run
+    _quick_read "$QUICK_VIEW_FILE" || return 0
+    read -r pid run <<<"$QUICK_LINE"
+    [[ "$pid" == "$$" ]] && quick_view_clear
+    return 0
 }
