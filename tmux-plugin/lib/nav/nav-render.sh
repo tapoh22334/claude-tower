@@ -248,10 +248,16 @@ render_list() {
     # prompt line, as in vim.
     if _search_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_SEARCH_FOOTER}${NAV_C_NORMAL}"
+    elif _quick_footer; then
+        footer_line="${NAV_C_ACCENT}${NAV_QUICK_FOOTER}${NAV_C_NORMAL}"
+    elif [[ -n "${NAV_QUICK_NOTICE:-}" ]]; then
+        # A failed `:` run replaces the key list until the next `:`. The key
+        # list is in ? as well; a failure nobody sees is lost.
+        footer_line="${NAV_C_ERROR}${NAV_QUICK_NOTICE}${NAV_C_NORMAL}"
     elif [[ -n "${NAV_JUMP_ACTIVE:-}" ]]; then
         footer_line="${NAV_C_ACCENT}jump: project letter, then row letter  Esc:cancel${NAV_C_NORMAL}"
     else
-        footer_line="${NAV_C_DIM}j/k:nav ↵:open /:find f:jump a:add c:copy D:del t:tail w:queue ?:help q:quit${NAV_C_NORMAL}"
+        footer_line="${NAV_C_DIM}j/k:nav ↵:open /:find f:jump a:add c:copy D:del t:tail w:queue ?:help :cmd${NAV_C_NORMAL}"
     fi
 
     # Row budget for the body (session rows + group headers + separator).
@@ -373,9 +379,9 @@ show_help() {
     echo "    a          Add session (new ones start in the cursor's project)"
     echo "    c          Copy: new session that continues this conversation"
     echo "    D          Delete from Tower (transcript kept) / remove a project"
-    echo "    Tab / t    Tile view / Tail view (live output)"
-    echo "    w          Queue view (sessions waiting on you)"
-    echo "    ?          Show this help      q  Quit Navigator"
+    echo "    Tab/t/w    Tile / Tail (live output) / Queue (waiting on you)"
+    echo "    : text     Run text as a Claude instruction in the background;"
+    echo "               ↑/↓ history, result on the right   :q quit   ? this help"
     echo ""
     # Keep the help under 24 rows total: at 24 printed lines the final
     # newline scrolls the title off a default-size terminal.

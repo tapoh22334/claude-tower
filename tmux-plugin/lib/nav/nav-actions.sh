@@ -444,9 +444,7 @@ switch_to_tail() {
 # session server and no client is attached from inside a pane, which is what
 # made the old window-based queue nest the Navigator inside itself (#37).
 #
-# Returns 0 when the user came back to the list (the selection file already
-# names the row they chose) and QUEUE_EXIT_QUIT when they pressed q there.
-readonly QUEUE_EXIT_QUIT=3
+# On return the selection file names the row the user chose there.
 switch_to_queue() {
     info_log "Switching to Queue mode"
     local rc=0

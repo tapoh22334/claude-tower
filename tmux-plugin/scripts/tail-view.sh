@@ -18,7 +18,6 @@
 #   1-9       Select session + return to list view
 #   Enter     Return to list view with current selection
 #   Tab       Return to list view
-#   q         Quit Navigator
 
 set -euo pipefail
 
@@ -228,7 +227,7 @@ build_tail_frame() {
     local eol=$'\033[K'
     local count=${#SESSION_IDS[@]}
 
-    printf '%s' "${BOLD}${CYAN}━━━ Tail View ━━━${NC}  ${DIM}j/k move  1-9 open  Enter list  q quit${NC}${eol}"
+    printf '%s' "${BOLD}${CYAN}━━━ Tail View ━━━${NC}  ${DIM}j/k move  1-9 open  Enter list${NC}${eol}"
 
     if [[ $count -eq 0 ]]; then
         printf '\n%s' "${DIM}No sessions.${NC}${eol}"
@@ -345,15 +344,6 @@ return_to_list_view() {
     exit 0
 }
 
-# Quit navigator - return to caller session (same handoff as tile.sh)
-quit_navigator() {
-    cleanup
-    # Hand the outer client to the caller (detach -E), then let this window
-    # close. Never attach from inside this pane — see view_quit_navigator.
-    view_quit_navigator
-    exit 0
-}
-
 handle_key() {
     local key="$1"
     local count=${#SESSION_IDS[@]}
@@ -382,9 +372,6 @@ handle_key() {
                 return_to_list_view "${SESSION_IDS[$SELECTED_INDEX]}"
             fi
             return_to_list_view ""
-            ;;
-        q)
-            quit_navigator
             ;;
     esac
     return 0

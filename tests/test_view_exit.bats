@@ -69,47 +69,6 @@ _stubs='
     [[ "$output" != *"detach-client"* ]]
 }
 
-@test "view exit: quitting hands the outer client to the caller session, still via detach -E" {
-    run bash -c "
-        source '$PROJECT_ROOT/tmux-plugin/lib/common.sh'
-        set +e
-        $_stubs
-        set_nav_caller tower_caller
-        view_quit_navigator
-    "
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"SESSION_TMUX detach-client -t /dev/pts/3 -E "*"attach-session -t tower_caller"* ]]
-    [[ "$output" != *"BARE_TMUX attach"* ]]
-}
-
-@test "view exit: quitting with only the hosting session left does nothing — the person is already there" {
-    # No caller recorded and tower_x is the only session. The old fallback
-    # attached to it from inside its own pane (nesting); a bare detach would
-    # drop the person to a shell. Right answer: exit, the window closes, and
-    # they see tower_x's Claude window.
-    run bash -c "
-        source '$PROJECT_ROOT/tmux-plugin/lib/common.sh'
-        set +e
-        $_stubs
-        session_tmux() { case \"\$1\" in display-message) echo tower_x ;; list-clients) echo '/dev/pts/3 100' ;; list-sessions) echo tower_x ;; has-session) return 1 ;; *) echo \"SESSION_TMUX \$*\" ;; esac; }
-        view_quit_navigator
-    "
-    [ "$status" -eq 0 ]
-    [[ "$output" != *"detach-client"* ]]
-    [[ "$output" != *"attach-session"* ]]
-}
-
-@test "view exit: quitting prefers another tower session over the hosting one" {
-    run bash -c "
-        source '$PROJECT_ROOT/tmux-plugin/lib/common.sh'
-        set +e
-        $_stubs
-        session_tmux() { case \"\$1\" in display-message) echo tower_x ;; list-clients) echo '/dev/pts/3 100' ;; list-sessions) printf 'tower_x\ntower_other\n' ;; has-session) return 1 ;; *) echo \"SESSION_TMUX \$*\" ;; esac; }
-        view_quit_navigator
-    "
-    [[ "$output" == *"detach-client -t /dev/pts/3 -E "*"attach-session -t tower_other"* ]]
-}
-
 @test "tile.sh and tail-view.sh no longer attach from inside their pane" {
     run grep -n 'attach-session' "$PROJECT_ROOT/tmux-plugin/scripts/tile.sh" "$PROJECT_ROOT/tmux-plugin/scripts/tail-view.sh"
     [ "$status" -ne 0 ]

@@ -72,7 +72,30 @@ highlighted session (resuming it first if it is dormant), `Escape` comes back.
 | `c` | Copy: a new session that continues this conversation (`claude --resume --fork-session`); the original is untouched |
 | `D` | Unregister (the directory is left alone) |
 | `Tab` `t` `w` | Tile / Tail / Queue view |
-| `?` `q` | Help / quit |
+| `:` | Command line: an instruction for Claude, run in the background (below); `:q` quits |
+| `?` | Help |
+
+### `:` — ask Claude without leaving the list
+
+`:` opens a one-line prompt at the bottom of the list. Type an instruction —
+"rename every session to match what it is doing now, using the tower skill" —
+and press `Enter`. The prompt closes at once and Claude carries it out in the
+background (`claude -p`), starting in the cursor row's directory and told
+which row the cursor was on, so "this session" means that row.
+
+You are not meant to watch it. Nothing is added to the list while it runs or
+when it succeeds. A run that fails — a non-zero exit, an error, or an action
+it was not allowed to take — leaves one red line in the footer until the next
+`:`. At the prompt, `↑` / `↓` walk the past instructions with their result
+(`✓` done, `✗` failed, `⋯` running) and start time, and the right-hand pane
+shows that run's reply; `Esc` gives the pane back to the cursor row.
+
+The run cannot ask for permission, so it may only use the Tower CLI and read
+(files, and the shell commands Claude Code treats as read-only); anything else
+is refused and makes the run fail. The last 100 runs are kept under
+`~/.claude-tower/quick/`. The whole line is a built-in command only when it
+is exactly one's name — today only `q` (quit). There is no `q` key any more,
+in the list or in the views.
 
 ### Session states
 

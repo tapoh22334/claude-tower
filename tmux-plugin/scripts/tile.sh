@@ -11,7 +11,6 @@
 #   Enter     Return to list view with current selection
 #   Tab       Return to list view
 #   r         Refresh view
-#   q/Esc     Quit Navigator
 
 set -euo pipefail
 
@@ -34,15 +33,6 @@ readonly YELLOW=$'\033[33m'
 SELECTED_INDEX=0
 SESSIONS=()
 SESSION_IDS=()
-
-# Quit navigator - return to caller session
-quit_navigator() {
-    cleanup
-    # Hand the outer client to the caller (detach -E), then let this window
-    # close. Never attach from inside this pane — see view_quit_navigator.
-    view_quit_navigator
-    exit 0
-}
 
 # Load all sessions including dormant
 load_sessions() {
@@ -91,7 +81,7 @@ draw_tiles() {
     local count=${#SESSIONS[@]}
 
     # Header
-    echo -e "${BOLD}${CYAN}━━━ Tile View ━━━${NC}  ${DIM}j/k:nav g/G:first/last 1-9:select Tab:list q:quit${NC}"
+    echo -e "${BOLD}${CYAN}━━━ Tile View ━━━${NC}  ${DIM}j/k:nav g/G:first/last 1-9:select Tab:list${NC}"
     echo ""
 
     if [[ $count -eq 0 ]]; then
@@ -208,7 +198,7 @@ handle_input() {
     if [[ "$key" == $'\x1b' ]]; then
         read -rsn2 -t 0.1 key2 || true
         if [[ -z "$key2" ]]; then
-            # Pure Escape - ignore (use 'q' to quit)
+            # Pure Escape - ignore
             return 0
         fi
         key="${key}${key2}"
@@ -255,9 +245,6 @@ handle_input() {
             ;;
         r) # Refresh
             load_sessions
-            ;;
-        q) # Quit navigator
-            quit_navigator
             ;;
     esac
 

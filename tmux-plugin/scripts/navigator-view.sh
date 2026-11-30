@@ -15,6 +15,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/common.sh"
+# shellcheck source=../lib/quick.sh
+source "$SCRIPT_DIR/../lib/quick.sh"
 
 # Error handler - log and continue instead of exiting
 handle_script_error() {
@@ -90,6 +92,41 @@ show_project_card() {
     echo "  Sessions  : $n session(s)${eol}"
     echo "${eol}"
     echo -e "  ${C_PANE}a / Enter: new session here    D: remove from list${C_RESET}${eol}"
+    printf '\033[J'
+}
+
+# A `:` run, shown while the list's `:` prompt has it in the history
+# (value/006-nav-quick-command): the instruction, the row it was sent from,
+# how it ended, and what Claude said. Drawn like the project card (home +
+# clear-to-eol), since it is redrawn while a run is still going.
+show_quick_card() {
+    local id="$1" dir="$QUICK_DIR/$1" eol=$'\033[K' row_id row_label row_dir mark when=""
+    quick_state "$id"
+    case "$QUICK_STATE" in
+        ok) mark="✓ done" ;;
+        running) mark="⋯ running" ;;
+        *) mark="✗ failed" ;;
+    esac
+    _quick_read "$dir/started" && [[ "$QUICK_LINE" =~ ^[0-9]+$ ]] &&
+        printf -v when '%(%Y-%m-%d %H:%M)T' "$QUICK_LINE"
+    IFS=$'\t' read -r row_id row_label row_dir <"$dir/row" 2>/dev/null || true
+    _quick_slurp "$dir/prompt" || QUICK_TEXT=""
+    printf '\033[H'
+    echo "${eol}"
+    echo -e "  ${C_HEADER}:${QUICK_TEXT}${C_RESET}${eol}"
+    echo "${eol}"
+    echo "  State : ${mark}   ${when}${eol}"
+    echo "  Row   : ${row_label:-${row_id:-(none)}}${eol}"
+    echo "  Dir   : ${row_dir:-}${eol}"
+    echo "${eol}"
+    if _quick_slurp "$dir/output"; then
+        local line
+        while IFS= read -r line; do
+            echo "  ${line}${eol}"
+        done <<<"$QUICK_TEXT"
+    elif [[ "$QUICK_STATE" == running ]]; then
+        echo -e "  ${C_PANE}(still running — the result appears here when it ends)${C_RESET}${eol}"
+    fi
     printf '\033[J'
 }
 
@@ -204,7 +241,15 @@ main_loop() {
         local selected
         selected=$(get_nav_selected)
 
-        if [[ -z "$selected" ]]; then
+        if quick_view_run; then
+            # The list's `:` history is showing a run: draw it instead of the
+            # session. Redrawn every second while the run is still going.
+            if [[ "$last_attached" != "__quick_${QUICK_VIEW_RUN}__" ]] || ((SECONDS - last_card_at >= 1)); then
+                show_quick_card "$QUICK_VIEW_RUN"
+                last_attached="__quick_${QUICK_VIEW_RUN}__"
+                last_card_at=$SECONDS
+            fi
+        elif [[ -z "$selected" ]]; then
             # No selection - show placeholder
             if [[ "$last_attached" != "__placeholder__" ]]; then
                 debug_log "No session selected, showing placeholder"
@@ -269,12 +314,14 @@ cleanup() {
     debug_log "Navigator view pane cleanup"
 }
 
-# Combine traps: ERR for error handling, EXIT/INT/TERM for cleanup
-trap 'handle_script_error $LINENO' ERR
-nav_install_signal_traps cleanup navigator-view.sh
-
 # ============================================================================
 # Main
 # ============================================================================
 
-main_loop
+# Only when run, not when sourced: tests load the drawing functions.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    # Combine traps: ERR for error handling, EXIT/INT/TERM for cleanup
+    trap 'handle_script_error $LINENO' ERR
+    nav_install_signal_traps cleanup navigator-view.sh
+    main_loop
+fi

@@ -256,12 +256,12 @@ _undefined() { if declare -f "$1" >/dev/null; then return 1; fi; }
     _undefined new_session_pick_dir
 }
 
-@test "keys: help lists all 18 keys; the footer names only those keys and fits 80 cells" {
+@test "keys: help lists every key and :; the footer names only those keys and fits 80 cells" {
     source "$NAV"
     _fixture
     local help footer k
     help=$(show_help </dev/null 2>/dev/null || true)
-    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab / t" "  w  " "?" "q  Quit"; do
+    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab/t/w" ": text" "?" ":q quit"; do
         [[ "$help" == *"$k"* ]] || { echo "help lacks [$k]"; return 1; }
     done
     [[ "$help" != *"Resume selected"* ]]
@@ -271,7 +271,7 @@ _undefined() { if declare -f "$1" >/dev/null; then return 1; fi; }
     [ "$(str_display_width "$footer")" -le 80 ]
     for k in $footer; do
         case "${k%%:*}" in
-            j/k | ↵ | / | f | a | c | D | t | w | '?' | q) ;;
+            j/k | ↵ | / | f | a | c | D | t | w | '?' | '') ;;
             *) echo "footer key not in the set: $k"; return 1 ;;
         esac
     done

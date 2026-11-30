@@ -142,7 +142,7 @@ teardown() {
     # redraw. The text after the frame's last newline must still contain the
     # footer, i.e. nothing but escape codes and the sentinel follow it.
     last_line="${raw##*$'\n'}"
-    [[ "$last_line" == *"q:quit"* ]]
+    [[ "$last_line" == *":cmd"* ]]
     [[ "$last_line" == *"SENTINEL" ]]
 }
 # Existing test (test_claude_sessions.bats:173) only covers minutes/hours.
