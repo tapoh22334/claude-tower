@@ -165,10 +165,12 @@ build_session_list() {
     build_live_id_map
     local live_procs="$LIVE_PROCS_TABLE"
 
-    # The selected session is on screen in the view pane: whatever it has
-    # produced counts as seen. Everything else gets a baseline mark so a
-    # later busy->stop transition can be flagged as unread.
-    selected=$(get_nav_selected)
+    # The selected session's output counts as seen only while the person is
+    # inside it (NAV_IN_VIEW, set by i/Enter, #141); a cursor resting on the
+    # row does not. Everything else gets a baseline mark so a later
+    # busy->stop transition can be flagged as unread.
+    selected=""
+    [[ -n "${NAV_IN_VIEW:-}" ]] && selected=$(get_nav_selected)
 
     # Two passes. The first settles each row's state, icon and badges; the
     # second composes the rows, once the badge column's width (the widest

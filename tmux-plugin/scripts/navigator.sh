@@ -115,6 +115,11 @@ attach_navigator() {
         return 1
     fi
 
+    # Come back to the list, not to whichever pane was active at detach:
+    # a session is read only once it is entered with i/Enter (#141), and
+    # landing in the view pane would show it without the list knowing.
+    nav_tmux select-pane -t "$TOWER_NAV_SESSION:0.0" 2>/dev/null || true
+
     # Need to unset TMUX to attach to different server
     TMUX= nav_tmux attach-session -t "$TOWER_NAV_SESSION"
 }
@@ -291,6 +296,8 @@ open_navigator_direct() {
         # Just attach - very fast!
         # Note: Can't use nav_tmux function with exec, must use direct command
         # TMUX= clears the environment variable to allow cross-server attach
+        # Land on the list, as attach_navigator does (#141).
+        nav_tmux select-pane -t "$TOWER_NAV_SESSION:0.0" 2>/dev/null || true
         TMUX= exec tmux -L "$TOWER_NAV_SOCKET" attach-session -t "$TOWER_NAV_SESSION"
     fi
 

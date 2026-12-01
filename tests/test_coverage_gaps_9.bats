@@ -318,8 +318,9 @@ EOF
     [[ "$done_row" == *"•"* ]]
 }
 
-@test "build_session_list: selected session is marked seen, so it stays active not newmsg" {
+@test "build_session_list: the session being viewed (i/Enter) is marked seen, so it stays active not newmsg" {
     source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+    NAV_IN_VIEW=1
 
     TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
     local uuid="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -341,6 +342,147 @@ EOF
     row=$(_strip_ansi_str "${SESSION_DISPLAYS[1]}")
     [[ "$row" == "  "* ]]
     [[ "$row" != *"•"* && "$row" != *"▶"* ]]
+}
+
+@test "build_session_list: a cursor resting on an unread row does not clear its • (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+    NAV_IN_VIEW=""
+
+    TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
+    local uuid="dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    local f
+    f=$(create_mock_jsonl "-home-user-proj" "$uuid" "/home/user/proj")
+    touch -d "2020-01-01 00:00:00" "$f"
+    mark_session_seen "tower_${uuid}"
+    touch -d "2020-01-02 00:00:00" "$f"
+
+    list_all_sessions() { echo "tower_${uuid}:active"; }
+    get_nav_selected() { echo "tower_${uuid}"; }
+
+    build_session_list
+
+    local row
+    row=$(_strip_ansi_str "${SESSION_DISPLAYS[1]}")
+    [[ "$row" == *"•"* ]]
+    run is_session_unread "tower_${uuid}"
+    [ "$status" -eq 0 ]
+}
+
+@test "focus_view: entering a session (i/Enter) reads it and sets NAV_IN_VIEW (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+
+    TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
+    local uuid="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+    local f
+    f=$(create_mock_jsonl "-home-user-proj" "$uuid" "/home/user/proj")
+    touch -d "2020-01-01 00:00:00" "$f"
+    mark_session_seen "tower_${uuid}"
+    touch -d "2020-01-02 00:00:00" "$f"
+
+    nav_tmux() { :; }
+    session_tmux() { return 0; }
+    nav_owns_state() { return 0; }
+    get_nav_selected() { echo "tower_${uuid}"; }
+    NAV_IN_VIEW=""
+
+    focus_view
+    [ "$NAV_IN_VIEW" = 1 ]
+    run is_session_unread "tower_${uuid}"
+    [ "$status" -ne 0 ]
+}
+
+@test "_leave_view: leaving reads what the view showed and clears NAV_IN_VIEW (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+
+    TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
+    local uuid="ffffffff-ffff-4fff-8fff-ffffffffffff"
+    local f
+    f=$(create_mock_jsonl "-home-user-proj" "$uuid" "/home/user/proj")
+    touch -d "2020-01-01 00:00:00" "$f"
+    mark_session_seen "tower_${uuid}"
+    touch -d "2020-01-02 00:00:00" "$f"
+
+    nav_owns_state() { return 0; }
+    get_nav_selected() { echo "tower_${uuid}"; }
+    NAV_IN_VIEW=1
+
+    _leave_view
+    [ -z "$NAV_IN_VIEW" ]
+    [ "$(get_nav_focus)" = list ]
+    run is_session_unread "tower_${uuid}"
+    [ "$status" -ne 0 ]
+}
+
+@test "focus_view: entering a row with no live session (◇/dormant card) reads nothing (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+
+    TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
+    local uuid="abababab-abab-4bab-8bab-abababababab"
+    local f
+    f=$(create_mock_jsonl "-home-user-proj" "$uuid" "/home/user/proj")
+    touch -d "2020-01-01 00:00:00" "$f"
+    mark_session_seen "tower_${uuid}"
+    touch -d "2020-01-02 00:00:00" "$f"
+
+    nav_tmux() { :; }
+    session_tmux() { return 1; }
+    nav_owns_state() { return 0; }
+    get_nav_selected() { echo "tower_${uuid}"; }
+
+    focus_view
+    run is_session_unread "tower_${uuid}"
+    [ "$status" -eq 0 ]
+}
+
+@test "_leave_view: an old in-memory live-id map cannot wind the seen mark back (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+
+    TOWER_SEEN_DIR="${BATS_TEST_TMPDIR}/seen"
+    local launch="12121212-1212-4212-8212-121212121212"
+    local live="34343434-3434-4434-8434-343434343434"
+    local f_old f_new
+    f_old=$(create_mock_jsonl "-home-user-proj" "$launch" "/home/user/proj")
+    f_new=$(create_mock_jsonl "-home-user-proj" "$live" "/home/user/proj")
+    touch -d "2020-01-01 00:00:00" "$f_old"
+    touch -d "2020-01-02 00:00:00" "$f_new"
+
+    # After /clear the rebuild recorded the new id and marked its transcript.
+    save_metadata "tower_${launch}" "" "/home/user/proj"
+    record_live_id "tower_${launch}" "$live"
+    LIVE_ID_MAP=""
+    mark_session_seen "tower_${launch}"
+
+    # The key loop's map is as old as the Navigator: it still names the
+    # launch transcript.
+    LIVE_ID_MAP="tower_${launch}"$'\t'"${launch}"$'\n'
+    nav_owns_state() { return 0; }
+    get_nav_selected() { echo "tower_${launch}"; }
+    NAV_IN_VIEW=1
+
+    _leave_view
+    LIVE_ID_MAP=""
+    run is_session_unread "tower_${launch}"
+    [ "$status" -ne 0 ]
+}
+
+@test "_nav_view_in_use: true only for an active view pane of an attached Navigator (#141)" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh" 2>/dev/null || true
+
+    nav_tmux() { echo "1:1"; }
+    run _nav_view_in_use
+    [ "$status" -eq 0 ]
+
+    nav_tmux() { echo "0:1"; }
+    run _nav_view_in_use
+    [ "$status" -ne 0 ]
+
+    nav_tmux() { echo "1:0"; }
+    run _nav_view_in_use
+    [ "$status" -ne 0 ]
+
+    nav_tmux() { return 1; }
+    run _nav_view_in_use
+    [ "$status" -ne 0 ]
 }
 
 # ============================================================================

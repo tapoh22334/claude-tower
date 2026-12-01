@@ -9,11 +9,56 @@
 # Actions
 # ============================================================================
 
+# Set while the person is inside the view pane (i/Enter until they come
+# back). Only then does a session's output count as read (#141): a cursor
+# that merely rests on a row while scrolling past must not clear its •.
+# A plain global, not the focus file: the rebuild subshell inherits it, and
+# the key loop reads it without a fork.
+NAV_IN_VIEW=""
+
 # Focus on view pane (enables input to selected session)
 # Simply moves tmux pane focus - no mode switching needed since view always attaches in input mode
 focus_view() {
     set_nav_focus "view"
     nav_tmux select-pane -t "$TOWER_NAV_SESSION:0.1"
+    NAV_IN_VIEW=1
+    # Only a live session is shown in the view; a ◇ or dormant row only
+    # gets a card there, so entering it has read nothing.
+    local selected
+    selected=$(get_nav_selected)
+    if session_tmux has-session -t "$selected" 2>/dev/null; then
+        _mark_seen_now "$selected"
+    fi
+    return 0
+}
+
+# mark_session_seen from the key loop's own process. LIVE_ID_MAP here is as
+# old as the Navigator's first build: after a /clear it still names the
+# launch transcript, and marking from it would wind the seen epoch back
+# behind what the rebuilds wrote, bringing the • back on its own. Without
+# the map, live_claude_id reads the id the latest rebuild recorded.
+_mark_seen_now() {
+    local LIVE_ID_MAP=""
+    mark_session_seen "$1"
+}
+
+# Is the person still in the view pane? It has to be the active pane of a
+# Navigator someone is attached to: a detached Navigator shows nobody the
+# output, so it must not keep reading it on their behalf.
+_nav_view_in_use() {
+    local s
+    s=$(nav_tmux display-message -p -t "$TOWER_NAV_SESSION:0.1" \
+        '#{pane_active}:#{session_attached}' 2>/dev/null) || return 1
+    [[ "${s%%:*}" == 1 && "${s#*:}" != 0 ]]
+}
+
+# The person came back from the view pane (a key reached the list, or the
+# view lost focus). What it showed up to now has been read.
+_leave_view() {
+    NAV_IN_VIEW=""
+    set_nav_focus "list"
+    _mark_seen_now "$(get_nav_selected)"
+    return 0
 }
 
 # Where an interactive sub-flow's stderr goes. The list pane's own stderr is

@@ -1,0 +1,24 @@
+# 未読の印を外す条件を、セッションに入ったときに変える。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-01-unread-on-enter.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: unread-on-enter
+    issue: 141
+    title: セッションの未読の印を、i か Enter でセッションに入ったときに外す
+    body: |
+      ## やること
+      今は、Navigator の一覧でカーソルが置かれている間に一覧の再構築が始まると、そのセッションが既読になる。j/k でカーソルを移動する途中にたまたま置いただけでも、未読の印 `•` が外れる。そのため、まだ読んでいない出力を見落とすことがある。
+
+      既読にする契機を、利用者がセッションに入ったときに限る。具体的には、`i` か Enter で右の pane に入ったとき、右の pane で操作している間、右の pane から一覧に戻ったときである。
+
+      ## 完了条件
+      - [ ] カーソルを合わせただけでは、未読の印が外れない
+      - [ ] `i` か Enter でセッションに入ると、そのセッションの未読の印が外れる
+      - [ ] 右の pane で操作している間に出た出力では、未読の印が付かない
+      - [ ] 右の pane で操作したあと一覧に戻ると、その間に出た出力が既読になっている
+      - [ ] Navigator を detach している間に出た出力は、未読のまま残る
