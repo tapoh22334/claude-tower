@@ -250,6 +250,8 @@ render_list() {
         footer_line="${NAV_C_ACCENT}${NAV_SEARCH_FOOTER}${NAV_C_NORMAL}"
     elif _quick_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_QUICK_FOOTER}${NAV_C_NORMAL}"
+    elif _newp_footer; then
+        footer_line="${NAV_C_ACCENT}${NAV_NEWP_FOOTER}${NAV_C_NORMAL}"
     elif [[ -n "${NAV_QUICK_NOTICE:-}" ]]; then
         # A failed `:` run replaces the key list until the next `:`. The key
         # list is in ? as well; a failure nobody sees is lost.
@@ -374,7 +376,7 @@ show_help() {
     echo ""
     echo "  Actions:"
     echo "    Enter / i  Open the session (resumes a ○ dormant one first);"
-    echo "               on a project row, start a new session there"
+    echo "               on a project row, type its first instruction (↵ starts)"
     echo "    r          Start ○/• dormant session(s), stay in the list"
     echo "    a          Add session (new ones start in the cursor's project)"
     echo "    c          Copy: new session that continues this conversation"

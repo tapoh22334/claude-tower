@@ -1,0 +1,23 @@
+# `:` の入力欄に複数行を貼り付けたとき、2 行目以降が一覧のキーとして扱われる件。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-01-quick-paste-newlines.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: quick-paste-newlines
+    issue: 148
+    title: "`:` の入力欄に複数行を貼り付けても、2 行目以降を一覧のキーとして扱わないようにする"
+    labels:
+      - bug
+    body: |
+      ## やること
+      Navigator はブラケットペーストを有効にしていない。そのため、`:` の入力欄に複数行の文字列を貼り付けると、1 行目の改行で指示が確定する。入力欄を閉じたあとの読み捨て(`_return_from_subflow`)は改行で止まるため、3 行目以降は一覧のキー入力として読み取られる。`r` や `D` を含む行があると、休眠中のセッションの起動や削除の確認が始まる。
+
+      #146 のプロジェクト行の入力欄では、改行の直後に入力が続く場合は改行を空白として扱うようにした(`lib/nav/nav-newprompt.sh`)。`:` の入力欄にも同じ処理を加える。
+
+      ## 完了条件
+      - [ ] `:` の入力欄に複数行を貼り付けると、全体が一つの指示として実行される
+      - [ ] 貼り付けた 2 行目以降が、一覧のキーとして扱われない

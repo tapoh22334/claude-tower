@@ -4,6 +4,8 @@
 # numbered fallback), register it, and start it in tmux.
 # --print-id: print the tower_<uuid> id on stdout on success (for Navigator).
 # --id <uuid>: start under this id (Navigator seats the row before starting).
+# --prompt-file <path>: with --fork-dir, a file whose text becomes Claude's
+#   first prompt; it is moved to <id>.prompt in the metadata dir.
 
 set -uo pipefail
 
@@ -14,7 +16,7 @@ PRINT_ID=0
 MODE="pick" # pick (default) | fork-dir | new-in-dir | in-dir
 FORK_DIR=""
 TARGET_DIR=""
-SESSION_NAME="" PRESET_UUID=""
+SESSION_NAME="" PRESET_UUID="" PROMPT_TMP=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --print-id) PRINT_ID=1 ;;
@@ -25,6 +27,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --id) PRESET_UUID="${2:--}" && shift $(($# > 1)) ;;
         --new-in-dir) MODE="new-in-dir" ;;
+        --prompt-file)
+            if [[ -z "${2:-}" || ! -f "$2" ]]; then
+                handle_error "--prompt-file needs an existing file"
+                exit 1
+            fi
+            PROMPT_TMP="$2"
+            shift
+            ;;
         -n | --name)
             # Refuse to swallow the next flag as a name: `-n --print-id` would
             # otherwise consume --print-id and leave the caller wondering why
@@ -394,7 +404,16 @@ start_session_in_dir() {
         return 1
     fi
     [[ -n "$uuid" ]] || uuid=$(generate_uuid) || return 1
-    start_claude_session "tower_${uuid}" "$dir" "new" >&2 || return 1
+    local prompt_file=""
+    if [[ -n "$PROMPT_TMP" ]]; then
+        ensure_metadata_dir
+        prompt_file="${TOWER_METADATA_DIR}/tower_${uuid}.prompt"
+        mv -f "$PROMPT_TMP" "$prompt_file" || return 1
+    fi
+    if ! start_claude_session "tower_${uuid}" "$dir" "new" "$prompt_file" >&2; then
+        [[ -n "$prompt_file" ]] && rm -f "$prompt_file"
+        return 1
+    fi
     save_metadata "tower_${uuid}" "$name" "$dir"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${uuid}"
     return 0
