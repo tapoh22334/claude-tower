@@ -1686,7 +1686,10 @@ start_claude_session() {
         ) </dev/null >/dev/null 2>&1 &
         disown 2>/dev/null || true
     else
-        _type_claude_command "$session_id" "$claude_cmd"
+        # Return the failure explicitly: a caller in an `||` list (restore of
+        # several ids) runs this with set -e off, and a failed type would
+        # otherwise be reported as started.
+        _type_claude_command "$session_id" "$claude_cmd" || return 1
     fi
 
     handle_success "Session started: ${claude_id:0:7}"

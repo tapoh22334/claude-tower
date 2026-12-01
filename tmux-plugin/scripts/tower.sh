@@ -40,6 +40,8 @@ Usage: tower.sh list|add|rename|open|project new|project rm|delete|restore|tile|
 Commands:
   (default)     Launch Navigator UI
   list          List all sessions
+    --long        Tab-separated: id state name title dir transcript
+    --state S     Only state S (dormant, active, busy, dead, ...): ids only
   add           Add an existing session or start a new one
   rename        Set the Navigator display name of a session
     NAME          New name (omit the session inside a Tower pane)
@@ -58,8 +60,8 @@ Commands:
   delete        Delete session
     SESSION_ID    Session to delete
     --force       Skip confirmation
-  restore       Restore a dormant session
-    SESSION_ID    Specific session to restore
+  restore       Restore dormant sessions (a menu when no id is given)
+    SESSION_ID... Sessions to restore; one failing does not stop the rest
   tile          Launch Tile mode
   help          Show this help
 
@@ -104,7 +106,11 @@ main() {
             ;;
         list)
             shift
-            "$SCRIPT_DIR/session-list.sh" "${1:-pretty}"
+            if [[ $# -eq 0 ]]; then
+                "$SCRIPT_DIR/session-list.sh" pretty
+            else
+                "$SCRIPT_DIR/session-list.sh" "$@"
+            fi
             ;;
         add)
             shift

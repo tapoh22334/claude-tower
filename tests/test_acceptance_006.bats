@@ -36,7 +36,8 @@ case "$FAKE_MODE" in
     ok) echo '{"is_error":false,"result":"{}","structured_output":{"done":true,"report":"renamed 3 sessions"},"permission_denials":[]}' ;;
     fail) echo '{"is_error":true,"result":"boom"}'; exit 1 ;;
     notdone) echo '{"is_error":false,"result":"{}","structured_output":{"done":false,"report":"I did not try: writes are denied"},"permission_denials":[]}' ;;
-    deny) echo '{"is_error":false,"result":"could not","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"touch x"}}]}' ;;
+    nodone) echo '{"is_error":false,"result":"done, I think","permission_denials":[]}' ;;
+    deny) echo '{"is_error":false,"result":"{}","structured_output":{"done":true,"report":"renamed it; reading the transcript was denied"},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"touch x"}}]}' ;;
 esac
 EOF
     chmod +x "$CLAUDE_TOWER_QUICK_CLAUDE"
@@ -208,7 +209,10 @@ _seed_run() {
     [[ "$output" == *"✗ :rename everything please failed"* ]]
 }
 
-@test "拒否された操作がある実行は失敗として扱う" {
+# A denied call is a detour, not a failure: Claude often tries a read the
+# fence refuses, then finishes another way (#142). Whether the instruction
+# was carried out is what done says.
+@test "拒否された操作があっても、Claude が指示を果たしたと報告した実行は成功として扱い、拒否を結果に書き添える" {
     source "$NAV" 2>/dev/null || true
     _fixture
     export FAKE_MODE=deny
@@ -216,7 +220,8 @@ _seed_run() {
     local d
     d=$(_wait_run)
     [ "$(cat "$d/exit")" = 0 ]
-    [ "$(cat "$d/status")" = failed ]
+    [ "$(cat "$d/status")" = ok ]
+    grep -q "reading the transcript was denied" "$d/output"
     grep -q "Denied:" "$d/output"
     grep -q "touch x" "$d/output"
 }
@@ -233,6 +238,31 @@ _seed_run() {
     grep -q "I did not try: writes are denied" "$d/output"
     # The schema that makes Claude say so is passed every time.
     grep -A1 -x -- "--json-schema" "$FAKE_LOG/args" | grep -q '"done"'
+}
+
+# "Rename every session" once renamed only the cursor row: the context said
+# the row is "this session" so strongly that Claude narrowed to it (#142).
+@test "カーソル行は指示がその行を指すときだけ使うと伝え、全体の操作に使う tower list --long を案内する" {
+    source "$NAV" 2>/dev/null || true
+    _fixture
+    export FAKE_MODE=ok
+    quick_prompt 1 >/dev/null < <(printf 'rename every session\n')
+    _wait_run >/dev/null
+    local ctx
+    ctx=$(grep -A200 -x -- "--append-system-prompt" "$FAKE_LOG/args")
+    [[ "$ctx" == *"only when the instruction points at it"* ]]
+    [[ "$ctx" == *"list --long"* ]]
+}
+
+@test "Claude がやり遂げたかを返さなかった実行は失敗として扱う" {
+    source "$NAV" 2>/dev/null || true
+    _fixture
+    export FAKE_MODE=nodone
+    quick_prompt 1 >/dev/null < <(printf 'make a file\n')
+    local d
+    d=$(_wait_run)
+    [ "$(cat "$d/exit")" = 0 ]
+    [ "$(cat "$d/status")" = failed ]
 }
 
 @test "結果を書かずに消えたプロセスの回は失敗になる" {

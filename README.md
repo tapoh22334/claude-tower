@@ -157,11 +157,18 @@ tower rename "payments 移行"   # rename the session you are in (Navigator row)
 tower rename --clear --session <id>   # back to the first-prompt title
 tower open ~/working/foo --prompt-file -   # new session there; stdin = first prompt
 tower project new bar          # ~/working/bar + git init + first session
+
+tower list --long              # id, state, name, title, dir, transcript (tab-separated)
+tower list --state dormant     # just the ids in that state, one per line
+tower restore <id> <id> ...    # restore several; one failing does not stop the rest
 ```
 
-The last three are meant to be run from *inside* a session — by you, or by
+`rename`, `open` and `project new` are meant to be run from *inside* a session — by you, or by
 Claude through the bundled `skills/tower` skill ("この名前にして", "foo で続けて",
-"新しいプロジェクト bar を始めて"). They never prompt; the new or renamed
+"新しいプロジェクト bar を始めて"). The skill also carries the naming rule and the
+steps for whole-list requests ("全セッションの名前を付け直して",
+"休眠中のを全部戻して"), built on `list --long` and `restore <id>...`, one command
+per call. They never prompt; the new or renamed
 session id is the only thing on stdout. `open` and `project new` move the
 Navigator's selection to the new session and leave the one you are in alone.
 To make the skill available: `ln -s "$PWD/skills/tower" ~/.claude/skills/tower`.

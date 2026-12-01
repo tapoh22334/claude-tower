@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # session-restore.sh - Restore a dormant session
-# Usage: session-restore.sh [session_id]
+# Usage: session-restore.sh [session_id...]
+#   With ids: restore each one; a failure is reported and the rest still run,
+#   and the exit is 1 when any failed. Without: pick from a menu.
 
 set -euo pipefail
 
@@ -10,15 +12,29 @@ TOWER_SCRIPT_NAME="session-restore.sh"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
 
-arg="${1:-}"
-
-if [[ -n "$arg" ]]; then
-    # Validate and ensure session_id has tower_ prefix (security: prevent injection)
-    session_id=$(ensure_tower_prefix "$arg") || {
-        handle_error "Invalid session ID format"
-        exit 1
-    }
-    restore_session "$session_id"
+if [[ $# -gt 0 ]]; then
+    # Several ids: type claude into each in the background, as Navigator's r
+    # does (#138). Each waits up to ~6 s for its shell, so a long serial run
+    # outlasts the 120 s Bash timeout of the `:` Claude that called it, and
+    # the session in flight is left as a bare shell.
+    [[ $# -gt 1 ]] && export TOWER_START_DETACH=1
+    failed=0
+    for arg in "$@"; do
+        # Validate and ensure session_id has tower_ prefix (security: prevent injection)
+        if ! session_id=$(ensure_tower_prefix "$arg"); then
+            handle_error "Invalid session ID format: $arg"
+            failed=1
+            continue
+        fi
+        # Already running is the goal reached, not a failure: a retry after a
+        # partial run must not turn the whole call red.
+        if session_tmux has-session -t "$session_id" 2>/dev/null; then
+            handle_info "Already active: ${session_id#tower_}"
+            continue
+        fi
+        restore_session "$session_id" || failed=1
+    done
+    exit "$failed"
 else
     # Interactive: select from dormant sessions
     dormant_sessions=()

@@ -9,13 +9,15 @@
 # (plus Skill, so the tower skill can load), and the only Bash pre-approved
 # here is the Tower CLI by its absolute path. Read-only shell commands are
 # approved by Claude Code itself. Anything else ends up in
-# permission_denials, and that makes the run a failure the Navigator shows.
+# permission_denials, listed under the run's result.
 #
-# A denial is not the only way a run falls short: told that writes are
-# denied, Claude often declines up front and never calls the tool, so nothing
-# is denied and the exit is 0. The reply is therefore structured
-# (--json-schema): Claude says whether it did what was asked, and done=false
-# is a failure too.
+# A denial does not decide the outcome either way. Claude often tries a read
+# the fence refuses (a pipeline, a $(...)) and then finishes another way, and
+# counting that as a failure cried wolf on runs that did their job (#142).
+# Told that writes are denied, it also declines up front without calling
+# anything, so the exit is 0 with nothing denied. The reply is therefore
+# structured (--json-schema): Claude says whether it did what was asked, and
+# done=false is the failure.
 #
 # The run's directory receives pid, then finished/exit/output/status (see
 # lib/quick.sh). status is written last: its presence means the run is over.
@@ -53,11 +55,14 @@ You run non-interactively: nobody will read questions or answer prompts, and the
 
 Tower CLI: ${TOWER_SH}
 - Call it by that absolute path, one command per Bash call, never through a variable or alias. Only that form is allowed without a prompt.
-- You are not inside a Tower pane, so commands that act on \"this session\" need --session <id> (for example: ${TOWER_SH} rename \"<name>\" --session <id>). \`${TOWER_SH} list\` lists the sessions.
+- You are not inside a Tower pane, so commands that act on a session need --session <id> (for example: ${TOWER_SH} rename \"<name>\" --session <id>).
+- \`${TOWER_SH} list --long\` prints one tab-separated line per session: id, state, name, title, dir, transcript. Add --state <state> to keep one state (dormant, active, dead, ...). \`${TOWER_SH} restore <id> <id> ...\` restores several at once.
+- Read a session's transcript with the Read tool at the path list --long gives. Pipelines and \$(...) in Bash are usually denied; run one plain command per call and combine the results yourself.
 - Writing anything other than through the Tower CLI is denied.
+- Follow the tower skill for naming and for operations over every session.
 
-The Navigator's cursor was on: ${row_desc}
-When the instruction says \"this session\", \"this one\" or \"here\", it means that row."
+For reference, the Navigator's cursor was on: ${row_desc}
+Use that row only when the instruction points at it (\"this session\", \"this one\", \"here\"). An instruction about all or several sessions covers all of them, not just that row."
 
 schema='{"type":"object","properties":{"done":{"type":"boolean","description":"true only if the instruction was fully carried out"},"report":{"type":"string","description":"what was done, or why it could not be done"}},"required":["done","report"]}'
 
@@ -85,17 +90,18 @@ _quick_now
 printf '%s\n' "$QUICK_NOW" >"$dir/finished"
 printf '%s\n' "$rc" >"$dir/exit"
 
-# ok only when all four agree: exit 0, no error in the result, nothing
-# denied, and Claude did not say done=false. Output that is not the expected
+# ok when exit 0, no error in the result, and Claude said done=true. A reply
+# without done says nothing about success, so it is a failure too.
+# Denials are listed in the output but do not decide (see the top). Output that is not the expected
 # JSON says nothing about success, so it counts as a failure too.
 status=failed
 output=""
 if command -v jq >/dev/null 2>&1 &&
     summary=$(jq -r '
         [(.is_error // false), ((.permission_denials // []) | length),
-         (if .structured_output.done == false then "no" else "yes" end)] | @tsv
+         (if .structured_output.done == true then "yes" else "no" end)] | @tsv
     ' "$dir/result.json" 2>/dev/null) && [[ -n "$summary" ]]; then
-    IFS=$'\t' read -r is_error denied did_all <<<"$summary"
+    IFS=$'\t' read -r is_error _denied did_all <<<"$summary"
     output=$(jq -r '
         (.structured_output.report // .result // "") +
         (if ((.permission_denials // []) | length) > 0 then
@@ -103,7 +109,7 @@ if command -v jq >/dev/null 2>&1 &&
                 ((.tool_input.command // .tool_input.file_path // (.tool_input | tostring)) | tostring)) | join("\n"))
          else "" end)
     ' "$dir/result.json" 2>/dev/null) || output=""
-    if [[ $rc -eq 0 && "$is_error" == false && "$denied" == 0 && "$did_all" == yes ]]; then
+    if [[ $rc -eq 0 && "$is_error" == false && "$did_all" == yes ]]; then
         status=ok
     fi
 else
