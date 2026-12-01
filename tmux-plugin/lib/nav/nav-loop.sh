@@ -163,6 +163,12 @@ main_loop() {
     build_session_list
     _serialize_session_state >"$(_session_cache_file)" 2>/dev/null || true
 
+    # A respawned list loop starts with NAV_IN_VIEW empty even when the
+    # person is still typing in the view pane; pick that up (#141).
+    if _nav_view_in_use; then
+        NAV_IN_VIEW=1
+    fi
+
     # Validate current selection - clear if session no longer exists
     local current_selected
     current_selected=$(get_nav_selected)
@@ -205,6 +211,10 @@ main_loop() {
         [[ $read_rc -eq 2 ]] && exit 0
         if [[ $read_rc -eq 0 ]]; then
             NAV_SEARCH_MSG=""
+            # A key reached the list, so the person has left the view pane.
+            if [[ -n "$NAV_IN_VIEW" ]]; then
+                _leave_view
+            fi
             # i is Enter (vim's "insert": go type into the session), on
             # every kind of row.
             [[ "$key" == i ]] && key=""
@@ -290,6 +300,10 @@ main_loop() {
                         _return_from_subflow
                         _settle_after_change "$(get_selection_index)" >/dev/null
                         selected_index=$NAV_NEW_INDEX
+                    else
+                        # Entering read the session (#141): fetch the row
+                        # without its • now, not after the cool-off.
+                        _spawn_background_rebuild force
                     fi
                     ;;
                 a)
@@ -375,6 +389,12 @@ main_loop() {
             _flush_pending_view_signal
             if [[ $((SPIN_TICK % TICKS_PER_REFRESH)) -ne 0 ]]; then
                 continue
+            fi
+            # Left the view without a key reaching the list (a mouse click,
+            # prefix+h, a detach): notice within a refresh, not at the next
+            # key, so output produced after leaving stays unread.
+            if [[ -n "$NAV_IN_VIEW" ]] && ! _nav_view_in_use; then
+                _leave_view
             fi
             _load_session_state || build_session_list
             _spawn_background_rebuild
