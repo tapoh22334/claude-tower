@@ -15,8 +15,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../lib/common.sh"
-# shellcheck source=../lib/quick.sh
-source "$SCRIPT_DIR/../lib/quick.sh"
+# shellcheck source=../lib/quick-cmd.sh
+source "$SCRIPT_DIR/../lib/quick-cmd.sh"
 
 # Error handler - log and continue instead of exiting
 handle_script_error() {
@@ -99,20 +99,20 @@ show_project_card() {
 # (value/006-nav-quick-command): the instruction, the row it was sent from,
 # how it ended, and what Claude said. Drawn like the project card (home +
 # clear-to-eol), since it is redrawn while a run is still going.
-show_quick_card() {
-    local id="$1" dir="$QUICK_DIR/$1" eol=$'\033[K' row_id row_label row_dir mark when=""
-    quick_state "$id"
-    case "$QUICK_STATE" in
+show_quick_cmd_card() {
+    local id="$1" dir="$QUICK_CMD_DIR/$1" eol=$'\033[K' row_id row_label row_dir mark when=""
+    quick_cmd_state "$id"
+    case "$QUICK_CMD_STATE" in
         ok) mark="✓ done" ;;
         running) mark="⋯ running" ;;
         *) mark="✗ failed" ;;
     esac
-    if _quick_read "$dir/started" && [[ "$QUICK_LINE" =~ ^[0-9]+$ ]]; then
-        _quick_strftime '%Y-%m-%d %H:%M' "$QUICK_LINE"
-        when="$QUICK_TIME"
+    if _quick_cmd_read "$dir/started" && [[ "$QUICK_CMD_LINE" =~ ^[0-9]+$ ]]; then
+        _quick_cmd_strftime '%Y-%m-%d %H:%M' "$QUICK_CMD_LINE"
+        when="$QUICK_CMD_TIME"
     fi
     IFS=$'\t' read -r row_id row_label row_dir <"$dir/row" 2>/dev/null || true
-    _quick_slurp "$dir/prompt" || QUICK_TEXT=""
+    _quick_cmd_slurp "$dir/prompt" || QUICK_CMD_TEXT=""
 
     # Every line is cut to the pane width and the card to its height, and the
     # last line has no newline: a card that ran past the bottom would scroll
@@ -130,19 +130,19 @@ show_quick_card() {
     width=$((cols - 3))
     ((width < 10)) && width=10
     lines+=("")
-    lines+=("  ${ch}:$(truncate_display "$QUICK_TEXT" "$width")${cr}")
+    lines+=("  ${ch}:$(truncate_display "$QUICK_CMD_TEXT" "$width")${cr}")
     lines+=("")
     lines+=("  State : ${mark}   ${when}")
     lines+=("  Row   : $(truncate_display "${row_label:-${row_id:-(none)}}" $((width - 8)))")
     lines+=("  Dir   : $(truncate_display "${row_dir:-}" $((width - 8)))")
     lines+=("")
-    if _quick_slurp "$dir/output"; then
+    if _quick_cmd_slurp "$dir/output"; then
         while IFS= read -r line; do
             # Most lines fit; measure only the ones that might not.
             ((${#line} * 2 > width)) && line=$(truncate_display "$line" "$width")
             lines+=("  ${line}")
-        done <<<"$QUICK_TEXT"
-    elif [[ "$QUICK_STATE" == running ]]; then
+        done <<<"$QUICK_CMD_TEXT"
+    elif [[ "$QUICK_CMD_STATE" == running ]]; then
         lines+=("  ${cp}(still running — the result appears here when it ends)${cr}")
     fi
     if ((${#lines[@]} > rows)); then
@@ -268,12 +268,12 @@ main_loop() {
         local selected
         selected=$(get_nav_selected)
 
-        if quick_view_run; then
+        if quick_cmd_view_run; then
             # The list's `:` history is showing a run: draw it instead of the
             # session. Redrawn every second while the run is still going.
-            if [[ "$last_attached" != "__quick_${QUICK_VIEW_RUN}__" ]] || ((SECONDS - last_card_at >= 1)); then
-                show_quick_card "$QUICK_VIEW_RUN"
-                last_attached="__quick_${QUICK_VIEW_RUN}__"
+            if [[ "$last_attached" != "__quick_cmd_${QUICK_CMD_VIEW_RUN}__" ]] || ((SECONDS - last_card_at >= 1)); then
+                show_quick_cmd_card "$QUICK_CMD_VIEW_RUN"
+                last_attached="__quick_cmd_${QUICK_CMD_VIEW_RUN}__"
                 last_card_at=$SECONDS
             fi
         elif [[ -z "$selected" ]]; then

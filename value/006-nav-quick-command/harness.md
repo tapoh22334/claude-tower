@@ -27,4 +27,4 @@ feature-id: 006-nav-quick-command
 
 ## 受入の実行方法
 
-本物の Claude は呼ばない。`CLAUDE_TOWER_QUICK_CLAUDE` に偽の claude を指定し、渡された引数・標準入力・起動ディレクトリを記録させる。REQ-006-004 は、偽の claude が受け取った許可の引数(`--permission-mode dontAsk`・`--tools`・`--allowedTools`)で判定する。本物の Claude が `dontAsk` で書き込みを拒否することは、2026-11-30 に手動で確認した(`touch` が `permission_denials` に記録された)。
+本物の Claude は呼ばない。`CLAUDE_TOWER_QUICK_CMD_CLAUDE` に偽の claude を指定し、渡された引数・標準入力・起動ディレクトリを記録させる。REQ-006-004 は、偽の claude が受け取った許可の引数(`--permission-mode dontAsk`・`--tools`・`--allowedTools`)で判定する。本物の Claude が `dontAsk` で書き込みを拒否することは、2026-11-30 に手動で確認した(`touch` が `permission_denials` に記録された)。
