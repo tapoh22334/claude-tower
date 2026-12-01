@@ -165,6 +165,7 @@ jump_prompt() {
         if [[ $rc -ne 0 ]]; then
             SPIN_TICK=$(((SPIN_TICK + 1) % 1000000))
             _flush_pending_view_signal
+            _quick_cmd_tick
             continue
         fi
         if [[ "$key" == $'\x1b' ]]; then

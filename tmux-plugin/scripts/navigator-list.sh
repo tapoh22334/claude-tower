@@ -52,7 +52,7 @@ source "$SCRIPT_DIR/../lib/nav/nav-start.sh"
 source "$SCRIPT_DIR/../lib/nav/nav-search.sh"
 # shellcheck source=../lib/nav/nav-jump.sh
 source "$SCRIPT_DIR/../lib/nav/nav-jump.sh"
-source "$SCRIPT_DIR/../lib/nav/nav-quick.sh"
+source "$SCRIPT_DIR/../lib/nav/nav-quick-cmd.sh"
 # shellcheck source=../lib/nav/nav-loop.sh
 source "$SCRIPT_DIR/../lib/nav/nav-loop.sh"
 

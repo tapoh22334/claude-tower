@@ -8,7 +8,7 @@ description: >-
   `tower project new` を非対話で呼び、結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
-  tower。Navigator のキー操作と `:` からの指示の代わりに使う。
+  tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
 # tower — セッションの中から Tower を動かす
@@ -82,7 +82,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 
 ## コマンドは 1 回に 1 つ
 
-Navigator の `:` から起動された Claude は、Tower の CLI を単独で呼ぶことだけを許可されている。
+Navigator のクイック指示(`:`)から起動された Claude は、Tower の CLI を単独で呼ぶことだけを許可されている。
 パイプ(`|`)・コマンド置換(`$(...)`)・変数を経由した呼び出しは拒否される。
 `tower restore $(tower list --state dormant)` のように組み合わせず、`list` の出力を
 読んでから次のコマンドを呼ぶ。対話のセッションから使うときも、同じ書き方にしておく。
