@@ -1,0 +1,24 @@
+# プロジェクト行で新しいセッションへの最初の指示を先に入力し、起動を待たずに一覧へ戻る。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-01-nav-new-session-prompt.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: nav-new-session-prompt
+    issue: 146
+    title: プロジェクト行の Enter で最初の指示を入力し、Claude の起動を待たずに一覧へ戻れるようにする
+    body: |
+      ## やること
+      現在は、プロジェクト行で Enter か `i` を押すと、Navigator が新しいセッションを作り、カーソルをその行へ移す。右の pane には起動中のセッションが表示される。利用者は Claude Code が起動するまで待ち、起動してから指示を入力する。起動には時間がかかるため、利用者の待ち時間が長い。
+
+      プロジェクト行で Enter か `i` を押したら、`:` と同じように一覧の下端に入力欄を表示する。利用者が指示を入力して Enter を押すと、入力欄が閉じてキー入力の対象は一覧に戻る。Navigator はセッションを登録し、入力された指示を最初の指示として Claude に渡す。Claude の起動と指示の実行はバックグラウンドで進む。
+
+      ## 完了条件
+      - [ ] プロジェクト行で Enter か `i` を押すと、一覧の下端に指示の入力欄が表示される
+      - [ ] 指示を入力して Enter を押すと、Claude の起動を待たずに一覧がキーを受け付ける
+      - [ ] 新しいセッションが一覧に登録され、入力した指示が Claude の最初の指示として実行される
+      - [ ] Esc を押すと、セッションを作らずに入力欄が閉じる
+      - [ ] 空のまま Enter を押すと、従来どおり指示なしのセッションが起動する

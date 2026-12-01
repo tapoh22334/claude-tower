@@ -166,7 +166,9 @@ _tower_count() { session_tmux list-sessions -F '#{session_name}' 2>/dev/null | g
     # any row (add, jump), not "start one here".
     for key in ""; do
         local before=${#SESSION_IDS[@]}
-        handle_project_key "$key" "$FOO" "$(get_selection_index)"
+        # Since value/007, Enter first opens the instruction prompt; an
+        # empty Enter there starts a session as Enter alone used to.
+        handle_project_key "$key" "$FOO" "$(get_selection_index)" < <(printf '\n')
         [ "${#SESSION_IDS[@]}" -eq $((before + 1)) ]
         local sel
         sel=$(get_nav_selected)

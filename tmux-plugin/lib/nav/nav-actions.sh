@@ -126,37 +126,65 @@ _nav_hint() {
     sleep 0.8
 }
 
-# Start a new session in project dir $1 (Enter on a project row), selected;
-# returns 0 even on failure (the hint reports it). No clear (#113): the list
-# stays up, and since the id is chosen here the "creating…" row is already
-# the session's own row in its final seat — ◐ + id once it runs, then title.
-new_session_in_project() {
-    local dir="$1" uuid new_id err rc=0
+# Whether project dir $1 can take a new session; the hint says why not.
+_project_dir_usable() {
+    local dir="$1"
     if [[ -z "$dir" ]]; then
         _nav_hint "No directory known for this group"
-        return 0
+        return 1
     fi
     if [[ ! -d "$dir" ]]; then
         _nav_hint "Directory not found: $dir (D removes it from the list)"
+        return 1
+    fi
+    return 0
+}
+
+# Start a new session in project dir $1 (Enter on a project row); returns 0
+# even on failure (the hint reports it). No clear (#113): the list stays up,
+# and since the id is chosen here the "creating…" row is already the
+# session's own row in its final seat — ◐ + id once it runs, then title.
+#
+# $2, optional: a file holding Claude's first prompt (value/007). With it
+# the start is detached — the key loop does not wait for the pane's shell
+# or for Claude, which runs the prompt on its own — and the selection stays
+# on the project row, so another instruction can follow at once. Without
+# it the person is about to type into the session, so it is selected.
+new_session_in_project() {
+    local dir="$1" prompt_tmp="${2:-}" uuid new_id err rc=0
+    local -a extra=()
+    if ! _project_dir_usable "$dir"; then
+        [[ -n "$prompt_tmp" ]] && rm -f "$prompt_tmp"
         return 0
     fi
+    [[ -n "$prompt_tmp" ]] && extra=(--prompt-file "$prompt_tmp")
     uuid=$(generate_uuid 2>/dev/null) || { _nav_hint "Could not generate a session id"; return 0; }
     new_id="tower_${uuid}"
     _remember_session_row "$new_id" "$dir" || true
-    _mark_session_creating "$new_id" && render_list "$NAV_MARKED_INDEX"
+    # The highlight goes where the selection will be: the new row without a
+    # prompt, the project row (unchanged) with one.
+    if [[ -n "$prompt_tmp" ]]; then
+        _mark_session_creating "$new_id" && render_list "$(get_selection_index)"
+    else
+        _mark_session_creating "$new_id" && render_list "$NAV_MARKED_INDEX"
+    fi
     # Its stderr goes to the log, not the screen; the last line is the reason.
-    err=$(TOWER_QUIET_ERRORS=1 "$SCRIPT_DIR/session-add.sh" --fork-dir "$dir" --id "$uuid" --print-id \
+    err=$(TOWER_QUIET_ERRORS=1 TOWER_START_DETACH="${prompt_tmp:+1}" \
+        "$SCRIPT_DIR/session-add.sh" --fork-dir "$dir" --id "$uuid" --print-id ${extra[@]+"${extra[@]}"} \
         2>&1 >/dev/null </dev/null) || rc=$?
     [[ -n "$err" ]] && printf '%s\n' "$err" >&2
     if ((rc != 0)); then
+        [[ -n "$prompt_tmp" ]] && rm -f "$prompt_tmp"
         _forget_session_row "$new_id" || true
         render_list "$(get_selection_index)"
         err=$(_strip_ansi_str "$(grep -v '^[[:space:]]*$' <<<"$err" | tail -n 1)")
         _nav_hint "✗ Could not start a session: ${err#Error: }"
         return 0
     fi
-    set_nav_selected "$new_id"
-    signal_view_update
+    if [[ -z "$prompt_tmp" ]]; then
+        set_nav_selected "$new_id"
+        signal_view_update
+    fi
     _mark_session_starting "$new_id" || true
     return 0
 }
@@ -209,7 +237,11 @@ handle_project_key() {
     NAV_NEW_INDEX="$index"
     case "$key" in
         '')
-            new_session_in_project "$dir"
+            # The instruction comes first (value/007): Enter opens a prompt,
+            # and only what is typed there starts the session.
+            _project_dir_usable "$dir" || return 0
+            new_session_prompt "$index" "$dir" || return 0
+            new_session_in_project "$dir" "$NAV_NEWP_FILE"
             _return_from_subflow
             _settle_after_change "$(get_selection_index)" >/dev/null
             ;;

@@ -205,7 +205,8 @@ _stub_build() {
     SESSION_HEADERS=("")
     BROKEN_START=-1
     set_nav_selected "dir:$a"
-    handle_project_key "" "$a" 0
+    # An empty Enter at the instruction prompt (value/007) starts one as before.
+    handle_project_key "" "$a" 0 < <(printf '\n')
     [ "${#SESSION_IDS[@]}" -eq 2 ]
     [[ "${SESSION_IDS[1]}" == tower_* ]]
     [ "$(get_nav_selected)" = "${SESSION_IDS[1]}" ]
