@@ -87,6 +87,7 @@ open_session_in_dir() {
         return 1
     fi
     save_metadata "$id" "" "$dir"
+    mark_session_new "$id"
 
     # The CLI has no TOWER_NAV_PANE, so nav_owns_state leaves it free to
     # write the selection. Writing it is not enough for the view pane to

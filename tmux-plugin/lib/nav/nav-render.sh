@@ -389,9 +389,10 @@ show_help() {
     # newline scrolls the title off a default-size terminal.
     # Keep it within 80 columns: a wrapped line pushes the title off a 24-row
     # screen. Blank (no icon) is an idle session with nothing unread (#130).
-    echo "  States:  ${SPINNER_FRAMES[0]} working  • new output  ○ dormant  ◇ external  ✗/? gone  blank idle"
+    # The blank line before "Press any key" went to the second States line.
+    echo "  States:  ${SPINNER_FRAMES[0]} working  • new output  ✚ not opened yet  ○ dormant"
+    echo "           ◇ external  ✗/? gone  blank idle"
     echo "  Badges:  ✦N agents  ⚙N shells (after the icon)  ⚡N unmanaged claude in dir"
-    echo ""
     echo -e "${NAV_C_DIM}Press any key to continue...${NAV_C_NORMAL}"
     read -rsn1
 }

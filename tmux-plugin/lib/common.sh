@@ -958,6 +958,28 @@ record_live_id() {
     return 0
 }
 
+# New-session mark (#151). A session Tower created carries a <id>.new file
+# next to its metadata until the person opens it once (i/Enter); the
+# Navigator shows it as ✚ meanwhile. Kept out of the .meta file on purpose:
+# the background rebuild rewrites that file (record_live_id), and a second
+# read-modify-write from the key loop could lose either update. Kept out of
+# /tmp so a reboot does not forget which sessions were never looked at. A
+# session without the file (an adopted conversation, any session from before
+# #151) is not new. Marked only when the session is registered.
+mark_session_new() {
+    [[ -f "${TOWER_METADATA_DIR}/${1}.meta" ]] || return 0
+    : >"${TOWER_METADATA_DIR}/${1}.new" 2>/dev/null || true
+}
+
+# No fork: the list build calls this once per row.
+is_session_new() {
+    [[ -f "${TOWER_METADATA_DIR}/${1}.new" ]]
+}
+
+clear_session_new() {
+    rm -f "${TOWER_METADATA_DIR}/${1}.new" 2>/dev/null || true
+}
+
 # Delete session metadata file
 # Arguments:
 #   $1 - Session ID
@@ -971,6 +993,8 @@ delete_metadata() {
     # The initial prompt `tower open` saved for the session (see
     # start_claude_session) has no reader once the session is gone.
     rm -f "${TOWER_METADATA_DIR}/${session_id}.prompt" 2>/dev/null || true
+    # Nor the new-session mark (#151).
+    clear_session_new "$session_id"
 }
 
 # ----------------------------------------------------------------------------
@@ -1441,6 +1465,9 @@ readonly ICON_STATE_LOST="?"
 readonly ICON_STATE_EXTERNAL="◇"
 readonly ICON_STATE_NEWMSG="•"
 readonly ICON_STATE_STARTING="◐"
+# Not a state: replaces the state icon until a Tower-created session is
+# opened once (#151, see mark_session_new).
+readonly ICON_STATE_NEW="✚"
 readonly ICON_STATE_DELETING="⌫"
 
 # Cheap 2-state check (active/dormant), for callers that don't need
@@ -1773,6 +1800,7 @@ copy_session() {
     uuid=$(generate_uuid) || return 1
     start_claude_session "tower_${uuid}" "$cwd" "copy" "" "$src_claude" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$cwd"
+    mark_session_new "tower_${uuid}"
     printf '%s\n' "tower_${uuid}"
 }
 

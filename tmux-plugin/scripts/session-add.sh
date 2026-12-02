@@ -415,6 +415,7 @@ start_session_in_dir() {
         return 1
     fi
     save_metadata "tower_${uuid}" "$name" "$dir"
+    mark_session_new "tower_${uuid}"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${uuid}"
     return 0
 }
@@ -431,6 +432,7 @@ start_new_session() {
     uuid=$(generate_uuid) || return 1
     start_claude_session "tower_${uuid}" "$dir" "new" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$dir"
+    mark_session_new "tower_${uuid}"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${uuid}"
     return 0
 }

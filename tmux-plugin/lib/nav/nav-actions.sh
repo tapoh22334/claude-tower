@@ -28,6 +28,7 @@ focus_view() {
     selected=$(get_nav_selected)
     if session_tmux has-session -t "$selected" 2>/dev/null; then
         _mark_seen_now "$selected"
+        clear_session_new "$selected"
     fi
     return 0
 }
