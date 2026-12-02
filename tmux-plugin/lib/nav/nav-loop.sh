@@ -155,7 +155,7 @@ main_loop() {
     claim_nav_state
     # A Navigator that died while its `:` history was showing a run must not
     # leave this one's view pane on that run.
-    quick_view_clear
+    quick_cmd_view_clear
 
     # Initial build is synchronous so the first frame is correct, then seed
     # the cache from it. From here on the refresh tick only loads the cache
@@ -234,9 +234,9 @@ main_loop() {
                 continue
             fi
             # `:` is vim's command line: a built-in (`:q`) or an
-            # instruction run by Claude in the background (nav-quick.sh).
+            # instruction run by Claude in the background (nav-quick-cmd.sh).
             if [[ "$key" == ":" ]]; then
-                quick_prompt "$selected_index"
+                quick_cmd_prompt "$selected_index"
                 selected_index=$NAV_NEW_INDEX
                 continue
             fi
@@ -398,7 +398,7 @@ main_loop() {
             fi
             _load_session_state || build_session_list
             _spawn_background_rebuild
-            _quick_refresh_notice
+            _quick_cmd_refresh_status
 
             # A view (Tile/Tail) may have moved the selection while this loop
             # sat detached; it writes the file, not our index. Follow it, or

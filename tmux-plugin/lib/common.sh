@@ -331,11 +331,11 @@ nav_redirect_view() {
     view_tty=$(nav_tmux display-message -t "$TOWER_NAV_SESSION:0.1" -p '#{pane_tty}' 2>/dev/null)
     [[ -z "$view_tty" ]] && return 0
 
-    # While the `:` history shows a run (lib/quick.sh), the view pane leaves
+    # While the `:` history shows a run (lib/quick-cmd.sh), the view pane leaves
     # the session and draws that run instead: detach its nested client.
     local qpid _qrun
-    if [[ -s "$TOWER_NAV_STATE_DIR/quick_view" ]] &&
-        read -r qpid _qrun <"$TOWER_NAV_STATE_DIR/quick_view" &&
+    if [[ -s "$TOWER_NAV_STATE_DIR/quick_cmd_view" ]] &&
+        read -r qpid _qrun <"$TOWER_NAV_STATE_DIR/quick_cmd_view" &&
         [[ "$qpid" =~ ^[0-9]+$ ]] && kill -0 "$qpid" 2>/dev/null; then
         session_tmux detach-client -t "$view_tty" 2>/dev/null || true
         return 0

@@ -21,8 +21,8 @@ NAV_NEWP_FILE=""   # after Enter: the file holding the prompt, "" for none
 _newp_footer() {
     NAV_NEWP_FOOTER=""
     [[ $NAV_NEWP_PROMPT -eq 1 ]] || return 1
-    _quick_tail "$NAV_NEWP_INPUT" 36
-    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}❯ ${QUICK_TAIL}▏  ↵:start esc:cancel"
+    _quick_cmd_tail "$NAV_NEWP_INPUT" 36
+    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}❯ ${QUICK_CMD_TAIL}▏  ↵:start esc:cancel"
     return 0
 }
 
@@ -45,8 +45,8 @@ new_session_prompt() {
     NAV_NEWP_INPUT=""
     NAV_NEWP_NAME="${dir%/}"
     NAV_NEWP_NAME="${NAV_NEWP_NAME##*/}"
-    _quick_tail "$NAV_NEWP_NAME" 16
-    NAV_NEWP_NAME="$QUICK_TAIL"
+    _quick_cmd_tail "$NAV_NEWP_NAME" 16
+    NAV_NEWP_NAME="$QUICK_CMD_TAIL"
     NAV_NEWP_PROMPT=1
     while true; do
         rc=0

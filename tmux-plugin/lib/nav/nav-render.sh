@@ -243,19 +243,40 @@ render_list() {
         search_note="  ${NAV_C_ACCENT}${NAV_SEARCH_STATUS}${NAV_C_NORMAL}"
     fi
     header_line="${NAV_C_HEADER}Sessions${NAV_C_NORMAL} ${focus_indicator}${search_note}"
+    # The quick command's status mark at the right end (#147). The width is
+    # the pane's, capped like the list (not _content_width: its 50-cell floor
+    # is wider than a narrow list pane, and the header wrapped there). The
+    # header's own cells are counted here rather than with ${#}: the C locale
+    # (Docker, CI) counts "─" as three, and str_display_width counts it, ⠋,
+    # ✓ and ✗ as two, while tmux draws each in one cell. With a search note
+    # (free text, possibly wide) the mark just follows it.
+    local cols header_rows=""
+    cols=$(_term_cols)
+    if _quick_cmd_mark "${SPINNER_FRAMES[$((SPIN_TICK % ${#SPINNER_FRAMES[@]}))]}"; then
+        local width=$cols base_w=17 pad=2
+        ((width > NAV_MAX_WIDTH)) && width=$NAV_MAX_WIDTH
+        [[ "$focus" != list ]] && base_w=16 # "Sessions " + "[─────]"
+        if [[ -z "$search_note" ]]; then
+            pad=$((width - 1 - base_w - NAV_QUICK_CMD_MARK_W))
+            ((pad < 1)) && pad=1
+            ((base_w + pad + NAV_QUICK_CMD_MARK_W <= cols)) && header_rows=1
+        fi
+        printf -v pad '%*s' "$pad" ''
+        header_line+="${pad}${NAV_QUICK_CMD_MARK}"
+    elif [[ -z "$search_note" ]]; then
+        local base_w=17
+        [[ "$focus" != list ]] && base_w=16
+        ((base_w <= cols)) && header_rows=1
+    fi
 
     # Footer with keybindings (compact). While `/` is open the footer is the
     # prompt line, as in vim.
     if _search_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_SEARCH_FOOTER}${NAV_C_NORMAL}"
-    elif _quick_footer; then
-        footer_line="${NAV_C_ACCENT}${NAV_QUICK_FOOTER}${NAV_C_NORMAL}"
+    elif _quick_cmd_footer; then
+        footer_line="${NAV_C_ACCENT}${NAV_QUICK_CMD_FOOTER}${NAV_C_NORMAL}"
     elif _newp_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_NEWP_FOOTER}${NAV_C_NORMAL}"
-    elif [[ -n "${NAV_QUICK_NOTICE:-}" ]]; then
-        # A failed `:` run replaces the key list until the next `:`. The key
-        # list is in ? as well; a failure nobody sees is lost.
-        footer_line="${NAV_C_ERROR}${NAV_QUICK_NOTICE}${NAV_C_NORMAL}"
     elif [[ -n "${NAV_JUMP_ACTIVE:-}" ]]; then
         footer_line="${NAV_C_ACCENT}jump: project letter, then row letter  Esc:cancel${NAV_C_NORMAL}"
     else
@@ -269,9 +290,9 @@ render_list() {
     # line taller than the terminal, every redraw scrolls the screen — the
     # header (and the search note on it) scrolls off and the refresh loop
     # turns into an endless upward crawl.
-    local cols max_lines
-    cols=$(_term_cols)
-    max_lines=$((term_height - 2 - $(_wrapped_rows "$header_line" "$cols") - $(_wrapped_rows "$footer_line" "$cols")))
+    local max_lines
+    [[ -n "$header_rows" ]] || header_rows=$(_wrapped_rows "$header_line" "$cols")
+    max_lines=$((term_height - 2 - header_rows - $(_wrapped_rows "$footer_line" "$cols")))
     [[ $max_lines -lt 1 ]] && max_lines=1
 
     output+="${header_line}${eol}\n"
