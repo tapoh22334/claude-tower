@@ -271,6 +271,8 @@ _label_col() {
     dormant=$(_open "$FOO")
     _transcript "$dormant" "$FOO"
     session_tmux kill-session -t "$dormant"
+    # Already used once: a never-opened session shows ✚, not ○ (#151).
+    clear_session_new "$dormant"
     live=$(_open "$BAR")
     ext=$(_open "$BAZ")
     _transcript "$ext" "$BAZ"

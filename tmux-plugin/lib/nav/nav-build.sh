@@ -219,6 +219,12 @@ build_session_list() {
                 ;;
             *) continue ;;
         esac
+        # A session Tower created and nobody has opened yet (#151) shows ✚
+        # in place of whatever it is doing; ◐ keeps its few seconds, since
+        # the row says "starting…" then anyway.
+        if [[ "$state" != "starting" ]] && is_session_new "$session_id"; then
+            icon="${NAV_C_ACCENT}${ICON_STATE_NEW}${NAV_C_NORMAL}"
+        fi
         raw_ids+=("$session_id")
         raw_dirs+=("$(_session_dir "$session_id")")
         raw_icons+=("$icon")

@@ -1,0 +1,20 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-02-view-entry-without-keys.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - issue: 152
+    title: i/Enter を使わずに view へ移ったときも、• と ✚ を消すかどうかを決める
+    labels: [triage]
+    body: |
+      ## 観測したこと
+      • (#141)と ✚ (#151)は、i/Enter で view に入ったとき(`focus_view`)にだけ消える。Navigator の tmux サーバは利用者の設定とキー割り当てをそのまま使う。そのため、prefix+o・prefix+→・マウスのクリックでも view に移って入力できるが、この経路では印が消えない。
+
+      view の中にいる間に、別の端末の `tower open` などで選択が新しいセッションへ移った場合も、✚ は残る(• は再構築が消す)。#151 の PR 前のレビューで、コードを読んで見つけた。再現はしていない。
+
+      ## 調べること
+      - 利用者が実際にこれらの経路で view に移るか
+      - 移るなら、リフレッシュ周期で `_nav_view_in_use` を参照して、選択中のセッションの印をキーループ側で消せば足りるか
