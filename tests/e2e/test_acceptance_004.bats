@@ -58,6 +58,8 @@ _dormant() {
     s=$(_open "$1")
     _transcript "$s" "$1"
     session_tmux kill-session -t "$s"
+    # Already used once: a never-opened session shows ✚, not ○ (#151).
+    clear_session_new "$s"
     echo "$s"
 }
 _index_of() {
