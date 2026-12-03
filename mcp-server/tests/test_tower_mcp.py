@@ -522,3 +522,165 @@ def test_remove_refuses_an_external_session_and_force_only_unlists_it(fake_tower
         tower_mcp.remove_session(["tower_aaa"])
     r = tower_mcp.remove_session(["tower_aaa"], force=True)
     assert "keeps running" in r["removed"][0]["note"]
+
+
+# --- read_sessions and the compaction summary (#184) -------------------------
+
+
+def _write_transcript(path, entries):
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    return str(path)
+
+
+def _user(text, **extra):
+    return {"type": "user", "message": {"role": "user", "content": text}, **extra}
+
+
+def _assistant(*blocks):
+    return {"type": "assistant", "message": {"content": [
+        b if isinstance(b, dict) else {"type": "text", "text": b} for b in blocks]}}
+
+
+SUMMARY = "This session is being continued from a previous conversation that ran out of context."
+
+
+@pytest.fixture
+def compacted(fake_tower):
+    """tower_aaa's transcript ends with a compaction summary after its last reply."""
+    rows = json.loads((fake_tower.dir / "list.json").read_text())
+    _write_transcript(Path(rows[0]["transcript"]), [
+        _user("決済の移行を進めて"),
+        _assistant("調べます"),
+        _assistant({"type": "tool_use", "name": "Bash", "input": {}}),
+        _user([{"type": "tool_result", "content": "x"}]),
+        _assistant("テストが 2 件落ちています"),
+        _assistant("どちらから直しますか?"),
+        _user(SUMMARY, isCompactSummary=True, isVisibleInTranscriptOnly=True),
+    ])
+    return fake_tower
+
+
+def test_read_session_by_id_does_not_list_every_session(fake_tower):
+    tower_mcp.read_session("tower_aaa")
+    calls = fake_tower.log.read_text().splitlines()
+    assert "list --json --id tower_aaa" in calls
+    assert "list --json" not in calls
+
+
+def test_send_by_id_does_not_list_every_session(fake_tower):
+    tower_mcp.send_to_session("aaa", "続けて")
+    assert "list --json" not in fake_tower.log.read_text().splitlines()
+
+
+def test_read_session_skips_the_compaction_summary(compacted):
+    r = tower_mcp.read_session("tower_aaa")
+    assert SUMMARY not in json.dumps(r["messages"], ensure_ascii=False)
+    assert r["messages"][-1] == {"role": "assistant", "text": "どちらから直しますか?"}
+
+
+def test_wait_is_not_stuck_on_a_compaction_summary(compacted):
+    rows = json.loads((compacted.dir / "list.json").read_text())
+    assert not tower_mcp._reply_pending(rows[0])
+
+
+def test_read_sessions_by_ids_returns_the_last_reply_of_each(compacted):
+    r = tower_mcp.read_sessions(sessions=["tower_aaa", "bbb"])
+    by_id = {s["id"]: s for s in r["sessions"]}
+    assert [s["id"] for s in r["sessions"]] == ["tower_aaa", "tower_bbb"]
+    a = by_id["tower_aaa"]
+    assert a["name"] == "payments 移行" and a["state"] == "active" and a["attention"] == "needs_reply"
+    # the whole last turn's text, not the summary, not the text before the last prompt
+    assert a["last_reply"] == "調べます\n\nテストが 2 件落ちています\n\nどちらから直しますか?"
+    assert a["truncated"] is False
+    assert by_id["tower_bbb"]["last_reply"] == ""
+    assert r["errors"] == []
+    calls = compacted.log.read_text().splitlines()
+    assert "list --json" not in calls and "capture" not in " ".join(calls)
+
+
+def test_read_sessions_keeps_the_end_of_a_long_reply(compacted):
+    rows = json.loads((compacted.dir / "list.json").read_text())
+    _write_transcript(Path(rows[0]["transcript"]), [
+        _user("決済の移行を進めて"), _assistant("経過" * 300), _assistant("どちらから直しますか?")])
+    r = tower_mcp.read_sessions(sessions=["tower_aaa"], max_chars=100)
+    a = r["sessions"][0]
+    assert a["truncated"] is True
+    assert a["last_reply"].endswith("どちらから直しますか?")
+    assert a["last_reply"].startswith("…")
+    assert len(a["last_reply"]) <= 101
+
+
+def test_read_sessions_by_attention_lists_once(compacted):
+    r = tower_mcp.read_sessions(attention=["needs_reply"])
+    assert [s["id"] for s in r["sessions"]] == ["tower_aaa"]
+    calls = compacted.log.read_text().splitlines()
+    assert calls == ["list --json"]
+
+
+def test_read_sessions_by_attention_counts_dormant_without_an_attention_field(fake_tower):
+    r = tower_mcp.read_sessions(attention=["dormant"])
+    assert [s["id"] for s in r["sessions"]] == ["tower_bbb"]
+
+
+def test_read_sessions_unknown_one_is_an_error_entry_not_a_failure(fake_tower):
+    r = tower_mcp.read_sessions(sessions=["tower_aaa", "tower_zzz"])
+    assert [s["id"] for s in r["sessions"]] == ["tower_aaa"]
+    assert r["errors"] == [{"session": "tower_zzz", "error": "No session 'tower_zzz'. Use find_sessions or list_sessions to get the id"}]
+
+
+def test_read_sessions_by_name_lists_once(fake_tower):
+    r = tower_mcp.read_sessions(sessions=["payments 移行", "tower CLI 拡張"])
+    assert [s["id"] for s in r["sessions"]] == ["tower_aaa", "tower_ccc"]
+    assert fake_tower.log.read_text().splitlines().count("list --json") == 1
+
+
+def test_read_sessions_needs_exactly_one_selector(fake_tower):
+    with pytest.raises(ToolError):
+        tower_mcp.read_sessions()
+    with pytest.raises(ToolError):
+        tower_mcp.read_sessions(sessions=["aaa"], attention=["needs_reply"])
+    with pytest.raises(ToolError, match="Unknown attention"):
+        tower_mcp.read_sessions(attention=["sleepy"])
+
+
+def test_last_reply_reads_a_big_transcript_from_the_end(tmp_path):
+    t = _write_transcript(tmp_path / "big.jsonl",
+                          [_user("x" * 200), _assistant("y" * 200)] * 3000 + [_user("最後の依頼"), _assistant("最後の答え")])
+    assert tower_mcp._last_reply(t, 1500) == ("最後の答え", False)
+
+
+def test_read_sessions_is_a_registered_tool():
+    assert tower_mcp.read_sessions in tower_mcp.TOOLS
+    assert "read_sessions" in tower_mcp.INSTRUCTIONS
+
+
+def test_last_reply_says_truncated_when_earlier_text_of_the_turn_was_left_out(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [_user("q"), _assistant("EARLY"), _assistant("x" * 99)])
+    reply, cut = tower_mcp._last_reply(t, 100)
+    assert cut is True and reply.startswith("…") and reply.endswith("x" * 99) and len(reply) <= 101
+    t = _write_transcript(tmp_path / "t2.jsonl", [_user("q"), _assistant("EARLY"), _assistant("x" * 100)])
+    assert tower_mcp._last_reply(t, 100) == ("…" + "x" * 100, True)
+
+
+def test_last_reply_stops_at_a_prompt_without_text(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [
+        _user("first"), _assistant("reply to first"),
+        _user([{"type": "image", "source": {}}]), _assistant("reply to image")])
+    assert tower_mcp._last_reply(t, 1500) == ("reply to image", False)
+
+
+def test_last_reply_is_not_cut_by_a_notification_during_the_turn(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [
+        _user("調べて"), _assistant("始めます"),
+        _user("<task-notification>done</task-notification>"), _assistant("終わりました")])
+    assert tower_mcp._last_reply(t, 1500) == ("始めます\n\n終わりました", False)
+
+
+def test_last_reply_passes_over_a_message_not_answered_yet(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [_user("q"), _assistant("a"), _user("次へ")])
+    assert tower_mcp._last_reply(t, 1500) == ("a", False)
+
+
+def test_read_sessions_with_only_blank_ids_is_an_error(fake_tower):
+    with pytest.raises(ToolError, match="empty"):
+        tower_mcp.read_sessions(sessions=["  "])

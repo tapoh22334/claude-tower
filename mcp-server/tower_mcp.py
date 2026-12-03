@@ -81,6 +81,9 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   When the user names a session loosely, find it first; if several match,
   read the names back and let the user choose.
 - read_session shows the end of a session's screen and its last messages.
+- read_sessions reads many sessions in one call: each one's name, state,
+  attention and Claude's last reply. Use it instead of read_session one by
+  one, e.g. attention=["needs_reply"] for everything waiting for the user.
 - restore_sessions starts dormant sessions again (one, several, or all).
 - start_session starts a new session in a project directory, optionally with
   a first prompt. Say which project you resolved before starting it.
@@ -197,32 +200,131 @@ def _message_text(content: Any) -> str:
     return ""
 
 
+def _tail_lines(path: str, block: int = 1 << 16):
+    """The lines of a file, last first, read from the end in blocks.
+
+    Transcripts grow to tens of megabytes; read_sessions reads the end of
+    dozens of them, and only the end matters.
+    """
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        pos = f.tell()
+        rest = b""
+        while pos > 0:
+            step = min(block, pos)
+            pos -= step
+            f.seek(pos)
+            chunk = f.read(step) + rest
+            lines = chunk.split(b"\n")
+            rest = lines.pop(0)
+            for line in reversed(lines):
+                if line.strip():
+                    yield line.decode("utf-8", errors="replace")
+        if rest.strip():
+            yield rest.decode("utf-8", errors="replace")
+
+
+def _entries(transcript: str):
+    """Transcript entries, last first; nothing when the file cannot be read."""
+    if not transcript:
+        return
+    try:
+        for line in _tail_lines(transcript):
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(entry, dict):
+                yield entry
+    except OSError:
+        return
+
+
+def _said(entry: dict[str, Any]) -> tuple[str, str] | None:
+    """(role, text) of a message someone typed or Claude wrote, or None.
+
+    Not a message: tool calls and results, meta entries, and the summary
+    Claude Code writes as a user message when it compacts the context (#184);
+    taken for the last message, the summary hid what the session last said.
+    """
+    if entry.get("type") not in ("user", "assistant") or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return None
+    text = _message_text((entry.get("message") or {}).get("content")).strip()
+    if not text:
+        return None
+    return entry["type"], text
+
+
 def _last_messages(transcript: str, count: int, max_chars: int = 1500) -> list[dict[str, str]]:
     """The last `count` user/assistant text messages of a transcript."""
-    if not transcript or count <= 0:
+    if count <= 0:
         return []
     out: list[dict[str, str]] = []
-    try:
-        with open(transcript, encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
-        return []
-    for line in reversed(lines):
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if entry.get("type") not in ("user", "assistant") or entry.get("isMeta"):
-            continue
-        text = _message_text((entry.get("message") or {}).get("content")).strip()
-        if not text or text.startswith("<"):
-            continue  # tool results, command markup, system reminders
+    for entry in _entries(transcript):
+        said = _said(entry)
+        if not said or said[1].startswith("<"):
+            continue  # command markup, system reminders
+        role, text = said
         if len(text) > max_chars:
             text = text[:max_chars] + " …"
-        out.append({"role": entry["type"], "text": text})
+        out.append({"role": role, "text": text})
         if len(out) >= count:
             break
     return list(reversed(out))
+
+
+# User entries the harness writes, not the user: they do not start a turn.
+_NOT_A_PROMPT = ("<task-notification", "<system-reminder")
+
+
+def _is_prompt(entry: dict[str, Any]) -> bool:
+    """A message the user sent: text, a slash command, or an image without words.
+
+    Not a prompt: tool results, meta entries, the compaction summary, and the
+    notifications the harness writes as user entries during a turn.
+    """
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            return False
+        if not content:
+            return False
+    elif not isinstance(content, str) or not content.strip():
+        return False
+    return not _message_text(content).lstrip().startswith(_NOT_A_PROMPT)
+
+
+def _last_reply(transcript: str, max_chars: int) -> tuple[str, bool]:
+    """Claude's text since the user's last prompt, and whether any of it was cut.
+
+    A turn's text is spread over several entries between tool calls, so all of
+    them are joined. When it is longer than max_chars the end is kept: that is
+    where a turn says what it did and what it is waiting for. A prompt sent
+    after the reply (not answered yet) is passed over: the reply before it is
+    still what the session last said.
+    """
+    parts: list[str] = []
+    size = 0
+    cut = False
+    for entry in _entries(transcript):
+        if _is_prompt(entry):
+            if parts:
+                break  # the prompt this reply answers
+            continue
+        said = _said(entry)
+        if not said or said[0] != "assistant":
+            continue
+        if size >= max_chars:
+            cut = True  # more of the turn than fits
+            break
+        parts.append(said[1])
+        size += len(said[1]) + (2 if len(parts) > 1 else 0)
+    reply = "\n\n".join(reversed(parts))
+    if len(reply) > max_chars:
+        reply, cut = reply[-max_chars:], True
+    return ("…" + reply if cut else reply), cut
 
 
 # --- tools --------------------------------------------------------------------
@@ -272,7 +374,7 @@ def read_session(session: str, screen_lines: int = 40, messages: int = 6) -> dic
 
     session: id (tower_<uuid>), bare uuid, or exact name.
     """
-    s = _resolve(session)
+    s = _lookup(session)
     result = _summary(s)
     if s["state"] in ("busy", "active", "starting"):
         n = str(max(1, min(int(screen_lines), 200)))
@@ -291,7 +393,7 @@ def send_to_session(session: str, text: str, force: bool = False) -> dict[str, A
            (only when answering that prompt is the point).
     A busy session takes the message after its current turn. A dormant one is refused.
     """
-    s = _resolve(session)
+    s = _lookup(session)
     args = ["send", s["id"], "--text-file", "-"]
     if force:
         args.append("--force")
@@ -487,8 +589,84 @@ def remove_session(sessions: list[str], force: bool = False) -> dict[str, Any]:
     return {"removed": removed}
 
 
-TOOLS = [list_sessions, find_sessions, read_session, send_to_session, wait_for_session, restore_sessions, start_session,
-         remove_session]
+ATTENTIONS = ("working", "background", "needs_reply", "needs_approval", "dormant", "broken")
+READ_WORKERS = 8
+
+
+def _status(s: dict[str, Any], max_chars: int) -> dict[str, Any]:
+    reply, cut = _last_reply(s.get("transcript", ""), max_chars)
+    return {
+        "id": s["id"],
+        "name": _summary(s)["name"],
+        "state": s["state"],
+        "attention": _attention(s),
+        "last_activity": _ago(int(s.get("last_activity") or 0)),
+        "last_reply": reply,
+        "truncated": cut,
+    }
+
+
+def read_sessions(sessions: list[str] | None = None, attention: list[str] | None = None,
+                  max_chars: int = 1500) -> dict[str, Any]:
+    """Several sessions at once: name, state, attention and Claude's last reply for each.
+
+    Give either sessions or attention:
+    sessions: ids, bare uuids or exact names, returned in that order.
+    attention: every session with one of these attention values, most recently
+               active first; e.g. ["needs_reply"] for every session waiting for the user.
+    max_chars: longest last_reply (100 to 20000). A longer one keeps its end,
+               starts with "…" and has truncated=true.
+    last_reply is Claude's text since the user's last message (not the summary
+    written when the context was compacted). For a session that was just sent a
+    message it is still the reply before that message.
+    No screen: use read_session for that.
+    A session that cannot be found is listed in errors; the others are still returned.
+    """
+    if bool(sessions) == bool(attention):
+        raise ToolError("Give either sessions or attention, not both")
+    limit = max(100, min(int(max_chars), 20000))
+    if attention:
+        unknown = [a for a in attention if a not in ATTENTIONS]
+        if unknown:
+            raise ToolError(f"Unknown attention {', '.join(unknown)} (expected {', '.join(ATTENTIONS)})")
+        rows = [s for s in _sessions() if _attention(s) in attention]  # one listing: it takes seconds
+        rows.sort(key=lambda s: int(s.get("last_activity") or 0), reverse=True)
+        return {"sessions": [_status(s, limit) for s in rows], "errors": []}
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    wanted = list(dict.fromkeys(x.strip() for x in sessions if x.strip()))
+    if not wanted:
+        raise ToolError("sessions is empty")
+
+    def by_id(want: str) -> dict[str, Any] | None:
+        # One session per id, not the whole list (#184); a name goes to the listing below.
+        if not re.fullmatch(r"(tower_)?[0-9a-f-]+", want):
+            return None
+        try:
+            return _one(want if want.startswith("tower_") else f"tower_{want}")
+        except ToolError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+        found = dict(zip(wanted, pool.map(by_id, wanted)))
+    errors: list[dict[str, str]] = []
+    rest = [w for w in wanted if found[w] is None]
+    if rest:
+        everything = _sessions()  # once for every name
+        for w in rest:
+            try:
+                found[w] = _resolve(w, everything)
+            except ToolError as e:
+                errors.append({"session": w, "error": str(e)})
+    rows = list({s["id"]: s for s in (found[w] for w in wanted) if s}.values())
+    with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+        out = list(pool.map(lambda s: _status(s, limit), rows))
+    return {"sessions": out, "errors": errors}
+
+
+TOOLS = [list_sessions, find_sessions, read_session, read_sessions, send_to_session, wait_for_session,
+         restore_sessions, start_session, remove_session]
 
 
 # --- auth ---------------------------------------------------------------------
