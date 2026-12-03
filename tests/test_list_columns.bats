@@ -109,7 +109,7 @@ _visible_width() {
     _run_nav 140 '
         list_all_sessions() { echo "tower_a1:active"; }
         _session_label() { echo "x"; }
-        _session_dir() { echo "/proj/alpha"; }
+        _session_cwd() { echo "/proj/alpha"; }
         mark_session_seen() { :; }
         init_session_seen() { :; }
         is_session_unread() { return 1; }
@@ -213,7 +213,7 @@ _visible_width() {
         list_all_sessions() { echo "tower_a1:active"; }
         live_claude_id() { echo "$1"; }
         get_session_title() { printf "%0100d\n" 0; }   # 100 cells, must be cut
-        _session_dir() { echo "/proj/alpha"; }
+        _session_cwd() { echo "/proj/alpha"; }
         mark_session_seen() { :; }
         init_session_seen() { :; }
         is_session_unread() { return 1; }

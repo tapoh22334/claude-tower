@@ -87,7 +87,8 @@ _add_default_dir() {
     if _row_is_project "$selected"; then
         dir=$(_row_project_dir "$selected")
     elif [[ -n "$selected" ]]; then
-        dir=$(_session_dir "$selected" 2>/dev/null) || dir=""
+        # The session's own dir: a worktree row offers the worktree (#154).
+        dir=$(_session_cwd "$selected" 2>/dev/null) || dir=""
     fi
     if [[ -z "$dir" || ! -d "$dir" ]]; then
         dir=$(get_caller_cwd)

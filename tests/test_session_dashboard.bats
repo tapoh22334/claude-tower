@@ -167,7 +167,7 @@ _run_nav() {
             echo "tower_a2:dormant"
         }
         _session_label() { echo "label-$1"; }
-        _session_dir() {
+        _session_cwd() {
             case "$1" in
                 tower_a1|tower_a2) echo "/proj/alpha" ;;
                 *) echo "/proj/beta" ;;
@@ -190,7 +190,7 @@ _run_nav() {
     _run_nav '
         list_all_sessions() { echo "tower_a1:active"; }
         _session_label() { echo "x"; }
-        _session_dir() { echo "/proj/alpha"; }
+        _session_cwd() { echo "/proj/alpha"; }
         mark_session_seen() { :; }
         init_session_seen() { :; }
         is_session_unread() { return 1; }

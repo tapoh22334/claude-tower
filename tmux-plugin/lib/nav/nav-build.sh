@@ -42,7 +42,7 @@ _session_label() {
     # overflows the row and wraps onto a second line.
     local width budget
     width=$(_content_width)
-    budget=$((width - 5))
+    budget=$((width - 5 - ${2:-0}))
     ((NAV_BADGE_W > 0)) && budget=$((budget - NAV_BADGE_W - 1))
     ((budget < 20)) && budget=20
 
@@ -87,8 +87,20 @@ _session_badges() {
 # to its real project once the transcript appears. So fall back to the launch
 # dir recorded at registration, and only for as long as the transcript has
 # nothing to say.
+#
+# A worktree's sessions are listed under its repository (#154), so this is
+# the working dir (_session_cwd) with the worktree replaced; stub
+# _session_cwd in tests and both follow.
 _session_dir() {
-    session_project_dir "$1"
+    local cwd
+    cwd=$(_session_cwd "$1")
+    [[ -n "$cwd" ]] && cwd=$(project_root_dir "$cwd")
+    printf '%s\n' "$cwd"
+}
+
+# Where the session actually runs: a worktree stays a worktree here.
+_session_cwd() {
+    session_cwd_dir "$1"
 }
 
 # ----------------------------------------------------------------------------
@@ -176,7 +188,8 @@ build_session_list() {
     # second composes the rows, once the badge column's width (the widest
     # badge in the list) is known, so every title starts in one column.
     local icon badges i
-    local -a raw_icons=() raw_badges=() raw_starting=()
+    local -a raw_icons=() raw_badges=() raw_starting=() raw_worktree=()
+    local cwd dir
     local -a broken_icons=()
     NAV_BADGE_W=0
     while IFS=: read -r session_id state; do
@@ -226,7 +239,12 @@ build_session_list() {
             icon="${NAV_C_ACCENT}${ICON_STATE_NEW}${NAV_C_NORMAL}"
         fi
         raw_ids+=("$session_id")
-        raw_dirs+=("$(_session_dir "$session_id")")
+        # One transcript read for both the group and the worktree mark.
+        cwd=$(_session_cwd "$session_id")
+        dir="$cwd"
+        [[ -n "$cwd" ]] && dir=$(project_root_dir "$cwd")
+        raw_dirs+=("$dir")
+        if [[ "$dir" != "$cwd" ]]; then raw_worktree+=(1); else raw_worktree+=(""); fi
         raw_icons+=("$icon")
         raw_badges+=("$badges")
         if [[ "$state" == "starting" ]]; then raw_starting+=(1); else raw_starting+=(""); fi
@@ -237,7 +255,13 @@ build_session_list() {
     done < <(list_all_sessions)
 
     for ((i = 0; i < ${#raw_ids[@]}; i++)); do
-        label=$(_session_label "${raw_ids[$i]}")
+        if [[ -n "${raw_worktree[$i]}" ]]; then
+            # In a worktree of the group's repository (#154): marked, the
+            # mark and its space taken out of the title's budget.
+            label="${NAV_C_DIM}${ICON_GIT}${NAV_C_NORMAL} $(_session_label "${raw_ids[$i]}" 2)"
+        else
+            label=$(_session_label "${raw_ids[$i]}")
+        fi
         if [[ -n "${raw_starting[$i]}" ]]; then
             # Claude is launching and has written nothing yet, so there is
             # no title to show. Say so rather than showing a bare short id
@@ -283,6 +307,8 @@ build_session_list() {
     done
     while IFS= read -r d; do
         [[ -n "$d" ]] || continue
+        # A worktree path registered before #154 is its repository's.
+        d=$(project_root_dir "$d")
         found=0
         for seen_d in "${dirs_seen[@]+"${dirs_seen[@]}"}"; do
             if [[ "$seen_d" == "$d" ]]; then found=1; fi

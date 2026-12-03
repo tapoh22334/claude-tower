@@ -201,7 +201,7 @@ _run_nav() {
     _run_nav '
         list_all_sessions() { echo "tower_a1:active"; }
         _session_label() { echo "x"; }
-        _session_dir() { echo "/proj/alpha"; }
+        _session_cwd() { echo "/proj/alpha"; }
         mark_session_seen() { :; }
         init_session_seen() { :; }
         is_session_unread() { return 1; }
@@ -223,7 +223,7 @@ _run_nav() {
             printf "%s\n" "tower_z:active" "tower_a:active" "tower_m:active"
         }
         _session_label() { echo "x"; }
-        _session_dir() {
+        _session_cwd() {
             case "$1" in
                 tower_z) echo "/proj/zulu" ;;
                 tower_a) echo "/proj/alpha" ;;
@@ -250,7 +250,7 @@ _run_nav() {
             printf "%s\n" "tower_u:active" "tower_z:active" "tower_a:active"
         }
         _session_label() { echo "x"; }
-        _session_dir() {
+        _session_cwd() {
             case "$1" in
                 tower_u) echo "" ;;
                 tower_z) echo "/proj/zulu" ;;

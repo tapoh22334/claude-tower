@@ -53,8 +53,8 @@ _nav() {
 
 @test "registry: the file is written with tmp+mv and does not collide with *.meta" {
     register_project "$P1"
-    # only the list and its lock file; no temp file left behind
-    [ -z "$(ls "$TOWER_METADATA_DIR" | grep -v '^projects.list$' | grep -v '^projects.list.lock$')" ]
+    # only the list, its lock file and the worktree cache (#154); no temp file left behind
+    [ -z "$(ls "$TOWER_METADATA_DIR" | grep -v '^projects.list$' | grep -v '^projects.list.lock$' | grep -v '^worktree-roots.cache$')" ]
     [[ "$(list_metadata)" == "" ]]
 }
 
@@ -104,7 +104,7 @@ _stub_build() {
     local a
     a=$(cd "$P1" && pwd -P)
     list_all_sessions() { echo "tower_a:active"; }
-    _session_dir() { echo "$a"; }
+    _session_cwd() { echo "$a"; }
     build_session_list
     [ "${SESSION_IDS[0]}" = "dir:$a" ]
     [ "${SESSION_IDS[1]}" = "tower_a" ]
@@ -119,7 +119,7 @@ _stub_build() {
     local a
     a=$(cd "$P1" && pwd -P)
     list_all_sessions() { echo "tower_a:active"; }
-    _session_dir() { echo "$a"; }
+    _session_cwd() { echo "$a"; }
     build_session_list
     [ -f "$TOWER_PROJECTS_FILE" ]
     [ "$(list_projects)" = "$a" ]
@@ -129,7 +129,7 @@ _stub_build() {
     _nav
     _stub_build
     list_all_sessions() { printf 'tower_u:active\ntower_a:active\n'; }
-    _session_dir() { case "$1" in tower_u) echo "" ;; *) echo "$P1" ;; esac; }
+    _session_cwd() { case "$1" in tower_u) echo "" ;; *) echo "$P1" ;; esac; }
     build_session_list
     [ "${SESSION_IDS[0]}" = "dir:$P1" ]
     [ "${SESSION_IDS[2]}" = "dir:" ]
