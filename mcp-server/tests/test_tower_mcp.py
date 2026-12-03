@@ -50,6 +50,8 @@ printf '%s\\n' "$*" >> {log}
 case "$1" in
   list) cat {tmp_path}/list.json ;;
   capture) echo "screen of $2" ;;
+  restore) shift; printf '%s\n' "$@" > {tmp_path}/restored.txt ;;
+  open) cat > {tmp_path}/prompt.txt; echo tower_new ;;
   send)
     if [[ "$2" == tower_bbb ]]; then echo "Session is not running: tower_bbb (run 'tower restore tower_bbb' first)" >&2; exit 1; fi
     cat > {tmp_path}/sent.txt; echo "$2" ;;
@@ -193,3 +195,41 @@ async def test_tools_run_off_the_event_loop(fake_tower):
     async with Client(server) as c:
         r = await c.call_tool("find_sessions", {"query": "payments"})
     assert "tower_aaa" in json.dumps(r.structured_content)
+
+
+# --- restore / start (#159) ------------------------------------------------
+
+
+def test_restore_named_sessions(fake_tower):
+    r = tower_mcp.restore_sessions(["音ライブラリ"])
+    assert r["restored"] == [{"id": "tower_bbb", "name": "音ライブラリ"}]
+    assert (fake_tower.dir / "restored.txt").read_text().split() == ["tower_bbb"]
+
+
+def test_restore_all_dormant_asks_the_cli_for_the_dormant_ones(fake_tower):
+    tower_mcp.restore_sessions(all_dormant=True)
+    assert "list --json --state dormant" in fake_tower.log.read_text()
+
+
+def test_restore_needs_a_target(fake_tower):
+    with pytest.raises(ToolError, match="all_dormant"):
+        tower_mcp.restore_sessions()
+
+
+def test_start_session_resolves_a_project_by_session_dir_name(fake_tower, tmp_path, monkeypatch):
+    proj = tmp_path / "payments"
+    proj.mkdir()
+    monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: tmp_path / "nohome"))
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[0]["dir"] = str(proj)
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    r = tower_mcp.start_session("payments", "テストを直して\x1b")
+    assert r == {"started": True, "id": "tower_new", "dir": str(proj)}
+    assert f"open {proj} --prompt-file -" in fake_tower.log.read_text()
+    assert (fake_tower.dir / "prompt.txt").read_text() == "テストを直して"
+
+
+def test_start_session_unknown_project_is_a_tool_error(fake_tower, tmp_path, monkeypatch):
+    monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: tmp_path / "nohome"))
+    with pytest.raises(ToolError, match="No project"):
+        tower_mcp.start_session("nothing-here")
