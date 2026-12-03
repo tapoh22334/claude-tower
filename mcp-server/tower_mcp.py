@@ -87,6 +87,11 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - send_to_session types a message into a running session and submits it.
   Text starting with "/" runs that slash command or skill there. Confirm the
   target session and the message with the user before sending.
+- remove_session takes sessions off Tower's list (the same as deleting them
+  in the Navigator): it stops them and forgets them, but keeps the
+  conversation. A session at work (working, background, needs_approval) is
+  refused unless force=true, which stops it. Read the session names back and
+  confirm with the user before removing.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).
@@ -415,7 +420,44 @@ def start_session(project: str, prompt: str = "") -> dict[str, Any]:
     return {"started": True, "id": session_id, "dir": directory}
 
 
-TOOLS = [list_sessions, find_sessions, read_session, send_to_session, wait_for_session, restore_sessions, start_session]
+# Nothing runs in these, so removing one loses nothing (#182).
+REMOVABLE = ("needs_reply", "dormant", "broken")
+
+
+def _attention(s: dict[str, Any]) -> str:
+    return s.get("attention") or {"dormant": "dormant", "dead": "broken", "lost": "broken"}.get(s.get("state", ""), "")
+
+
+def remove_session(sessions: list[str], force: bool = False) -> dict[str, Any]:
+    """Take sessions off Tower's list, as deleting them in the Navigator does.
+
+    Each one is stopped and forgotten by Tower; its conversation transcript is kept.
+    sessions: ids, bare uuids or exact names.
+    A session at work (attention working, background or needs_approval, or unknown)
+    is refused unless force=true, which stops it and loses what it was doing.
+    When any session is refused, none is removed.
+    """
+    if not sessions:
+        raise ToolError("Give the sessions to remove")
+    targets = list({t["id"]: t for t in (_resolve(x) for x in sessions)}.values())
+    if not force:
+        busy = [t for t in targets if _attention(t) not in REMOVABLE]
+        if busy:
+            names = ", ".join(f"{_summary(t)['name'] or t['id']} ({_attention(t) or 'unknown'})" for t in busy)
+            raise ToolError(f"Not removed, still at work: {names}. Nothing was removed; pass force=true to stop and remove")
+    removed = []
+    for t in targets:
+        try:
+            _tower("delete", t["id"], "--force")
+        except ToolError as e:
+            done = ", ".join(r["name"] or r["id"] for r in removed) or "none"
+            raise ToolError(f"{e} (already removed: {done})") from e
+        removed.append({"id": t["id"], "name": _summary(t)["name"]})
+    return {"removed": removed}
+
+
+TOOLS = [list_sessions, find_sessions, read_session, send_to_session, wait_for_session, restore_sessions, start_session,
+         remove_session]
 
 
 # --- auth ---------------------------------------------------------------------
