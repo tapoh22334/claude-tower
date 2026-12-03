@@ -7,6 +7,7 @@ project:
 
 tasks:
   - key: session-done
+    issue: 186
     title: 作業を終えたセッションを「完了」にして要約を残し、所有者が確かめるまで一覧で強調して表示する
     body: |
       ## やること
