@@ -1,0 +1,25 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-tower-control-vars-leak.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: tower-control-vars-leak
+    issue: 167
+    title: tower の制御用の環境変数がセッションのペインに渡り、ペインの中で実行したテストが失敗する
+    labels: [kind::bug]
+    body: |
+      ## やること
+      セッション用 tmux サーバーのグローバル環境に、`TOWER_START_DETACH=1` と `TOWER_NAV_PANE=%1` が設定されている。サーバーを起動したのが `session-restore.sh` などの tower のスクリプトで、そのときの環境がサーバーに残ったためである。原因は #165 と同じ仕組みである。#165 では Claude Code の変数を扱った。
+
+      この変数は、tower が起動するすべてのペインに渡る。そのため、ペインの中から実行した tower のコマンドとテストが、呼び出し元の指定がなくても detach の状態で実行される。2026-12-03 には、ペインの中で実行した `tests/test_start_program.bats` の 4 件が main でも失敗した。CI では成功している。2 つの変数を削除して実行すると、ローカル環境でも成功した。
+
+      次の 2 つを修正する。
+      - tower の制御用の変数(`TOWER_START_DETACH`・`TOWER_NAV_PANE` など)を、セッション用サーバーのグローバル環境に残さない。
+      - テストの準備(`tests/test_helper.bash`)で、呼び出し元の tower の制御用の変数を削除する。
+
+      ## 完了条件
+      - [ ] tower のスクリプトがセッション用サーバーを起動しても、サーバーのグローバル環境に tower の制御用の変数が設定されない
+      - [ ] `TOWER_START_DETACH=1` を設定したシェルから `bats tests/` を実行しても、CI と同じ結果になる
