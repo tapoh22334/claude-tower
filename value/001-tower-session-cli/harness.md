@@ -48,7 +48,7 @@ feature-id: 001-tower-session-cli
 
 ### テスト戦略
 - 単体(bats、`tests/`): 新しい関数とスクリプトの引数解析・終了コード・stdout/stderr 分離・metadata の原子的書き換え・tty 無しでの完走。`CLAUDE_TOWER_PROGRAM="sleep 30"` で claude を代替
-- 結合(bats、`tests/integration/`): `current_tower_session` の解決(実 tmux、per-run socket)、`tower open` 後の `selected` と view の切り替え
+- 結合(bats、`tests/integration/`): `current_tower_session` の解決(実 tmux、per-run socket)、`tower open` 後も `selected` と view が変わらないこと(#160 で改訂)
 - 受入(bats、`tests/e2e/test_acceptance_001.bats`、ランナ `value/001-tower-session-cli/acceptance/run.sh`): 受入シナリオと 1:1 の名前。results.json を生成
 - 比率の方針: 単体を厚く(異常系は全部ここ)、受入は中核フロー + 失敗経路 1 本ずつ
 

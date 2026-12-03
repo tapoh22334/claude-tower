@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # session-open.sh - start a new Tower session in a directory, non-interactively,
-# optionally handing the program an initial prompt, and point the Navigator
-# at it. Shared by `tower open` and `tower project new`
+# optionally handing the program an initial prompt, in the background.
+# Shared by `tower open` and `tower project new`
 # (value/001-tower-session-cli). Source after lib/common.sh.
 #
 # Contract for the CLI layer: on success the new tower_<uuid> is the only
@@ -60,9 +60,9 @@ prompt_to_file() {
 # open_session_in_dir DIR [PROMPT_TMP]
 # Start a brand-new session in DIR. PROMPT_TMP (from prompt_to_file) is moved
 # to <id>.prompt in the metadata dir and read by the program as its first
-# prompt. Then the Navigator's selection moves to the new session and, when a
-# Navigator is running, its view pane follows. The caller's own session is
-# never touched. Prints the new id on stdout.
+# prompt. The session starts in the background: the Navigator's selection
+# and view pane stay as they were, and the caller's own session is never
+# touched. Prints the new id on stdout.
 open_session_in_dir() {
     local dir_arg="$1" prompt_tmp="${2:-}"
     local dir="${dir_arg/#\~/$HOME}"
@@ -89,13 +89,10 @@ open_session_in_dir() {
     save_metadata "$id" "" "$dir"
     mark_session_new "$id"
 
-    # The CLI has no TOWER_NAV_PANE, so nav_owns_state leaves it free to
-    # write the selection. Writing it is not enough for the view pane to
-    # follow, though: only the list loop's own moves signal the view, so an
-    # outside writer has to redirect it itself.
-    set_nav_selected "$id"
-    if nav_tmux has-session -t "$TOWER_NAV_SESSION" 2>/dev/null; then
-        nav_redirect_view >/dev/null 2>&1 || true
-    fi
+    # The Navigator's selection and view pane are left where they were. The
+    # caller is usually a skill inside the session the person is watching in
+    # the view pane; switching that pane to the new session put Claude's
+    # start-up screen in front of them and took the pane away until it
+    # finished (#160). The new-session mark is how the new row is found.
     echo "$id"
 }

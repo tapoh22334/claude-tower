@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # session-open.sh - `tower open`: start a new session in a project directory
-# and move the Navigator there, optionally with an initial prompt
+# in the background, optionally with an initial prompt
 # (value/001-tower-session-cli, UC2).
 #
 #   tower open <dir> [--prompt <text> | --prompt-file <path|->]

@@ -407,7 +407,7 @@ source_navigator_list_functions() {
 @test "resync: an unlisted selected id holds the highlight and forces a rebuild instead of jumping to row 0" {
     # The tick path lives inside main_loop, so pin its shape: the listed
     # check guards get_selection_index, and the other branch forces a
-    # rebuild (tower open writes an id the cache does not have yet).
+    # rebuild (an outside writer can name an id the cache does not have yet).
     local src="$PROJECT_ROOT/tmux-plugin/lib/nav/nav-loop.sh"
     grep -q 'if _session_listed "\$synced"; then' "$src"
     grep -A1 'if _session_listed "\$synced"; then' "$src" | grep -q 'selected_index=\$(get_selection_index)'

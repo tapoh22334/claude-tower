@@ -178,8 +178,10 @@ Claude through the bundled `skills/tower` skill ("この名前にして", "foo �
 steps for whole-list requests ("全セッションの名前を付け直して",
 "休眠中のを全部戻して"), built on `list --long` and `restore <id>...`, one command
 per call. They never prompt; the new or renamed
-session id is the only thing on stdout. `open` and `project new` move the
-Navigator's selection to the new session and leave the one you are in alone.
+session id is the only thing on stdout. `open` and `project new` start the new
+session in the background: the Navigator's selection and view pane stay where
+they were, the new row shows the new-session mark, and the session you are in
+is left alone.
 To make the skill available: `ln -s "$PWD/skills/tower" ~/.claude/skills/tower`.
 
 ### Projects
