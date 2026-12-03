@@ -96,6 +96,10 @@ if [[ -n "$only_id" ]] && ((!json)); then
     handle_error "--id works with --json only"
     exit 2
 fi
+if [[ -n "$only_id" && -n "$want_state" ]]; then
+    handle_error "--id and --state cannot be combined"
+    exit 2
+fi
 
 if ((long && json)); then
     handle_error "--long and --json cannot be combined"
@@ -156,7 +160,12 @@ if ((long || json)) || [[ -n "$want_state" ]]; then
             handle_error "Invalid session id"
             exit 2
         fi
-        state=$(get_display_state "$only_id")
+        # Exact match only: get_display_state asks tmux without "=", and
+        # tmux would resolve a cut-short id to another session.
+        state=""
+        if session_tmux has-session -t "=$only_id" 2>/dev/null || has_metadata "$only_id"; then
+            state=$(get_display_state "$only_id")
+        fi
         if [[ -z "$state" ]]; then
             handle_error "Session not found: $only_id"
             exit 1

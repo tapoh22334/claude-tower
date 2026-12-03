@@ -238,6 +238,16 @@ teardown() {
     [ "$status" -eq 1 ]
 }
 
+@test "list --json --id: an id prefix does not reach a different session" {
+    run --separate-stderr "$TOWER" list --json --id "${B:0:4}"
+    [ "$status" -eq 1 ]
+}
+
+@test "list --json --id with --state is a usage error" {
+    run --separate-stderr "$TOWER" list --json --id "$B" --state dormant
+    [ "$status" -eq 2 ]
+}
+
 @test "list --id without --json is a usage error" {
     run --separate-stderr "$TOWER" list --id "$B"
     [ "$status" -eq 2 ]
