@@ -268,3 +268,53 @@ _run_nav() {
     run view_shows_done_card "tower_$B"
     [ "$status" -ne 0 ]
 }
+
+# --- new work takes the mark off (session_done_refresh) ----------------------
+
+_transcript() { find_session_jsonl "$A"; }
+
+@test "done: a prompt typed after the mark takes it off" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"次はこれをやって"}}' >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "" ]
+    run ! is_session_done "tower_$A"
+}
+
+@test "done: Claude's report, tool results and notifications after the mark keep it" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    {
+        echo '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"報告です"}]}}'
+        echo '{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"ok"}]}}'
+        echo '{"type":"user","isMeta":true,"message":{"role":"user","content":"meta"}}'
+        echo '{"type":"user","message":{"role":"user","content":"<task-notification>done</task-notification>"}}'
+    } >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "tower_$A" ]
+}
+
+@test "done: another conversation in the session (/clear) takes it off" {
+    local other="cccccccc-0000-4000-8000-0000000000d3"
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    local f
+    f=$(create_mock_jsonl s "$other" "$WORK")
+    session_done_refresh "tower_$A" "$f"
+    run ! is_session_done "tower_$A"
+}
+
+@test "done: a mark with no transcript recorded is left alone" {
+    mark_session_done "tower_$A" "$SUMMARY"
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"more"}}' >>"$(_transcript)"
+    session_done_refresh "tower_$A" "$(_transcript)"
+    is_session_done "tower_$A"
+}
+
+@test "done: the summary reads back without the header" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary-file - <<<"$SUMMARY"
+    [ "$status" -eq 0 ]
+    grep -q '^offset=' "$TOWER_METADATA_DIR/tower_$A.done"
+    [ "$(session_done_summary "tower_$A")" = "$SUMMARY" ]
+}

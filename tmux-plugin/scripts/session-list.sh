@@ -103,7 +103,7 @@ if [[ -n "$only_id" ]] && ((!json)); then
     handle_error "--id works with --json only"
     exit 2
 fi
-if [[ -n "$only_id" ]] && [[ -n "$want_state" ]] || [[ -n "$only_id" ]] && ((want_done)); then
+if [[ -n "$only_id" ]] && { [[ -n "$want_state" ]] || ((want_done)); }; then
     handle_error "--id cannot be combined with --state or --done"
     exit 2
 fi
@@ -151,7 +151,7 @@ _json_line() {
     session_attention "$session_id" "$state"
     local shared done=false done_at=0 summary=""
     shared=$(shared_conversation_with "$session_id")
-    if is_session_done "$session_id"; then
+    if session_done_current "$session_id"; then
         done=true
         done_at=$(session_done_at "$session_id")
         [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
@@ -197,7 +197,7 @@ if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
     while IFS=':' read -r session_id state; do
         [[ -z "$session_id" ]] && continue
         [[ -n "$want_state" && "$state" != "$want_state" ]] && continue
-        ((want_done)) && ! is_session_done "$session_id" && continue
+        ((want_done)) && ! session_done_current "$session_id" && continue
         if ((json)); then
             ((first)) || echo ","
             first=0
@@ -226,7 +226,7 @@ case "$format" in
             [[ -z "$session_id" ]] && continue
 
             state_icon=$(get_state_icon "$state")
-            is_session_done "$session_id" && state_icon="$ICON_STATE_DONE"
+            session_done_current "$session_id" && state_icon="$ICON_STATE_DONE"
             display_name="${session_id#tower_}"
 
             printf "%s %-25s\n" "$state_icon" "$display_name"

@@ -203,7 +203,9 @@ show_done_card() {
         name="${title:-${session_id#tower_}}"
     fi
     at=$(session_done_at "$session_id")
-    ((at > 0)) && when=$(date -d "@$at" '+%Y-%m-%d %H:%M' 2>/dev/null)
+    if ((at > 0)); then
+        when=$(date -d "@$at" '+%Y-%m-%d %H:%M' 2>/dev/null || date -r "$at" '+%Y-%m-%d %H:%M' 2>/dev/null || true)
+    fi
     summary=$(session_done_summary "$session_id" 2>/dev/null) || summary=""
 
     clear
@@ -215,7 +217,7 @@ show_done_card() {
         echo "  $line"
     done <<<"$summary"
     echo ""
-    echo -e "  ${C_PANE}i / Enter: open the session    d: delete it once you have checked${C_RESET}"
+    echo -e "  ${C_PANE}i / Enter: open the session    D: delete it once you have checked${C_RESET}"
 }
 
 # Show dormant session info
@@ -324,9 +326,13 @@ main_loop() {
             # A done session, browsed from the list: its summary, not its
             # screen. Drawn once per selection; i/Enter moves the focus to
             # this pane, and the next poll attaches as for any session.
-            if [[ "$last_attached" != "__done_${selected}__" ]]; then
+            # Keyed on the mark's time too, so a summary written again while
+            # the cursor rests here is redrawn.
+            local done_key
+            done_key="__done_${selected}_$(session_done_at "$selected")__"
+            if [[ "$last_attached" != "$done_key" ]]; then
                 show_done_card "$selected"
-                last_attached="__done_${selected}__"
+                last_attached="$done_key"
             fi
         elif ! session_tmux has-session -t "$selected" 2>/dev/null; then
             # Session doesn't exist in tmux - check if dormant

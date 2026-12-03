@@ -61,11 +61,11 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 読んで確かめ、Tower から削除するまで、Navigator に ✔ で表示される。safe-close は、
 閉じると判定したときにこの手順を使う。
 
-1. 要約を 3 行で書く。各行の頭は「目的:」「実施したこと:」「結果:」にする。結果の行には、
+1. 要約を 3 行で書く。各行の先頭は「目的:」「実施したこと:」「結果:」にする。結果の行には、
    主題が完了したか、続きをどの issue から始めるかを書く。
-2. `$TOWER done --summary-file -` に要約を標準入力で渡す。今いるセッションが対象になる。
-   Tower の pane の外では `--session <id>` が要る。
-3. 印を外すときは `$TOWER done --clear` を呼ぶ。`tower send` で新しい指示を送ったときも外れる。
+2. `$TOWER done --summary-file -` に要約を標準入力で渡す。現在のセッションが対象になる。
+   Tower の pane の外では `--session <id>` が必要である。
+3. 印を外すときは `$TOWER done --clear` を呼ぶ。印は、`tower send` で新しい指示を送ったときも外れる。
 
 ## 名前の付け方
 

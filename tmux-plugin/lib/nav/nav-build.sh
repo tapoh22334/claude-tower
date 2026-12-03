@@ -247,7 +247,7 @@ build_session_list() {
         # A session that finished its work (#186) shows ✔ until the owner has
         # read its summary and removed it, over ✚ and whatever it is doing:
         # "finished, read me" is the one thing the row has to say.
-        if is_session_done "$session_id"; then
+        if session_done_current "$session_id"; then
             icon="${NAV_C_DONE}${ICON_STATE_DONE}${NAV_C_NORMAL}"
         fi
         raw_ids+=("$session_id")

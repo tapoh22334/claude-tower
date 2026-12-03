@@ -124,7 +124,12 @@ case "$MODE" in
         handle_success "Done mark cleared for ${SESSION#tower_}" >&2
         ;;
     mark)
-        if ! mark_session_done "$SESSION" "$SUMMARY"; then
+        # Where its conversation stands now: a prompt written after this
+        # point means new work, and takes the mark off (session_done_refresh).
+        # Bare call: it sets globals.
+        build_live_id_map
+        jsonl=$(find_session_jsonl "$(live_claude_id "$SESSION")" 2>/dev/null) || jsonl=""
+        if ! mark_session_done "$SESSION" "$SUMMARY" "$jsonl"; then
             handle_error "Could not write the summary for $SESSION"
             exit 1
         fi
