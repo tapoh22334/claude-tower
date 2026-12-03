@@ -1,0 +1,28 @@
+# 全体テストの途中で bats の一時ディレクトリが消え、実行が止まった件(対応要否を調べる)。
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-bats-run-dir-vanished.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - issue: 162
+    title: 全体テストの途中で bats の一時ディレクトリが消える原因を調べる
+    labels: [triage]
+    body: |
+      ## 観測したこと
+      2026-12-02 に `TMUX_TMPDIR=/tmp/tq bats tests/*.bats` を実行した。901 件が成功したところで実行が停止し、終了コードは 144 だった。ログの末尾には次の行が繰り返し出力されていた。
+
+      ```
+      bats-exec-file: line 282: /tmp/bats-run-ZY5Xhd/test_list_file.txt: No such file or directory
+      ```
+
+      bats が `/tmp` に作った一時ディレクトリが、実行の途中で削除されている。同じ時間帯には、同じマシンで別のセッションも実行されていた。同じ条件で再実行すると、最後まで成功した。
+
+      ## 調べること
+      - `/tmp/bats-run-*` を削除する処理が、テストのコードや別のセッションの終了処理にあるか(`grep -rn "bats-run" ~/working ~/bin ~/.claude/hooks`)
+      - 削除するものがあるなら、実行中の bats の一時ディレクトリを除外できるか
+      - 削除するものが見つからず、再発しないなら、対応は不要として閉じる
+
+      観測したセッション: c7af9366-184b-4608-a796-4f6081e6fd41(#147 の作業中)
