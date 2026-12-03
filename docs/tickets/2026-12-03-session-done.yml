@@ -1,0 +1,38 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-session-done.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: session-done
+    title: 作業を終えたセッションを「完了」にして要約を残し、所有者が確かめるまで一覧で強調して表示する
+    body: |
+      ## やること
+      セッションに「完了」の印と要約を付けられるようにする。完了の印が付いたセッションは、所有者が要約を読んで確かめ、Tower から除外するまで一覧に残る。メールの未読と同じく、一覧の中で強調して表示する。
+
+      現在、Tower のセッション一覧は「何が進んでいるか」を確認する一覧を兼ねている。セッションを除外すると、そのセッションで何をしていたかが分からなくなる。タスクが多いと、どのセッションで何をしていたかも忘れる。Issue を別に開くのは手間である。所有者は、作業が完了したことを自分で認識してからセッションを除外したい。
+
+      完了の印は safe-close スキルが付ける(dotfiles 側の issue)。safe-close が「閉じる」と判定したときに、目的・実施したこと・結果の 3 点だけの短い要約を書き、`tower done` を呼ぶ。除外には既存の `remove_session`(#182)と Navigator の `d` を使い、この issue では作らない。
+
+      ## 設計判断
+      - **完了は状態ではなく、状態とは別に持つ印にする。** 完了にしたあともセッションは実行中である(最後の返答を書き終えるまで busy、その後は待機)。`busy`・`active`・`dormant` などの状態はそのまま持ち、完了の印を別に持つ。新規マーク(✚、#151)と同じ扱いである。
+      - **印と要約は、登録情報と同じディレクトリの `<id>.done` ファイルに置く。** 中身は要約の本文で、完了にした時刻はファイルの更新時刻で表す。`.meta` に入れないのは、Navigator の再構築が `.meta` を書き換えるため(`.new` と同じ理由)。`/tmp` に置かないのは、再起動で印が消えないようにするため。セッションを削除すると `.done` も削除する。
+      - **「未確認」は、完了の印が付いたまま一覧に残っていることで表す。** 確かめ終えたら所有者がセッションを除外するので、確認済みの状態は別に持たない。
+      - **`tower send` でメッセージを送ると、完了の印を外す。** 新しい指示を送ったセッションは、完了の状態ではなくなる。ほかの経路で再開したときは `tower done --clear` で外す。
+      - **Navigator では、状態のアイコンの代わりに ✔ を表示する。** 一覧で選択したときは、右ペインにセッションの画面ではなく要約のカードを表示する。`i`・`Enter` でセッションを開くと、従来どおりセッションの画面に切り替わる。要約を読むことと、セッションを開くことを分けるためである。
+      - **完了の要約は、利用者の入力をそのまま保存する。** 長さは制限しない。短く書くのは書き手(safe-close)の責任とする。
+
+      ## 作るもの
+      - CLI: `tower done [--session ID] (--summary TEXT | --summary-file PATH|-)`、`tower done --clear`、`tower done --show`。`--session` を省くと、呼び出したペインのセッションが対象になる(`tower rename` と同じ)。
+      - `tower list`: 表示形式では ✔ を表示する。`--json` に `done`(真偽値)・`done_at`(epoch 秒、未完了は 0)・`summary` を加える。`--done` で完了のセッションだけに絞る。
+      - MCP: `list_sessions`・`read_session`・`read_sessions` の結果に `done`・`done_at`・`summary` を加える。`list_sessions(done=true)` で完了のものだけに絞る。完了にする tool `mark_session_done` を加える。説明文に、完了のセッションの扱い(要約を読み上げ、所有者が確かめたら `remove_session` で除外する)を書く。
+      - tower スキル(`skills/tower`)に `tower done` を載せる。
+
+      ## 完了条件
+      - [ ] `tower done --summary-file -` で完了にしたセッションが、Navigator で ✔ と表示され、選択すると右ペインに要約が表示される
+      - [ ] `tower list --json` と MCP の `list_sessions`・`read_sessions` で、完了かどうかと要約が読める
+      - [ ] `tower send` で送ると完了の印が外れ、`tower delete` で削除すると `.done` も削除される
+      - [ ] bats と `mcp-server/tests` で上の 3 つを確かめる
+      - [ ] 稼働中の Tower(`~/.tmux/plugins/claude-tower` と tower-mcp.service)に反映する

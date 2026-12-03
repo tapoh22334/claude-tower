@@ -244,6 +244,12 @@ build_session_list() {
         if [[ "$state" != "starting" ]] && is_session_new "$session_id"; then
             icon="${NAV_C_ACCENT}${ICON_STATE_NEW}${NAV_C_NORMAL}"
         fi
+        # A session that finished its work (#186) shows ✔ until the owner has
+        # read its summary and removed it, over ✚ and whatever it is doing:
+        # "finished, read me" is the one thing the row has to say.
+        if is_session_done "$session_id"; then
+            icon="${NAV_C_DONE}${ICON_STATE_DONE}${NAV_C_NORMAL}"
+        fi
         raw_ids+=("$session_id")
         # One transcript read for both the group and the worktree mark.
         cwd=$(_session_cwd "$session_id")

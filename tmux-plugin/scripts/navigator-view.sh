@@ -191,6 +191,33 @@ show_connecting() {
     echo ""
 }
 
+# The done card (#186): what the view shows while a done session is selected
+# and the list has the focus. The summary the session left is the point; the
+# session's own screen is one i/Enter away.
+show_done_card() {
+    local session_id="$1" name="" title="" at when="" summary line
+    local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
+    load_metadata "$session_id" 2>/dev/null && name="$META_SESSION_NAME"
+    if [[ -z "$name" ]]; then
+        title=$(get_session_title "$(live_claude_id "$session_id")" 2>/dev/null) || title=""
+        name="${title:-${session_id#tower_}}"
+    fi
+    at=$(session_done_at "$session_id")
+    ((at > 0)) && when=$(date -d "@$at" '+%Y-%m-%d %H:%M' 2>/dev/null)
+    summary=$(session_done_summary "$session_id" 2>/dev/null) || summary=""
+
+    clear
+    echo ""
+    echo -e "  ${C_HEADER}✔ Done${C_RESET}  ${name}"
+    [[ -n "$when" ]] && echo "  Marked done: $when"
+    echo ""
+    while IFS= read -r line; do
+        echo "  $line"
+    done <<<"$summary"
+    echo ""
+    echo -e "  ${C_PANE}i / Enter: open the session    d: delete it once you have checked${C_RESET}"
+}
+
 # Show dormant session info
 show_dormant_info() {
     local session_id="$1"
@@ -292,6 +319,14 @@ main_loop() {
                 show_project_card "${selected#dir:}"
                 last_attached="__project_${selected}__"
                 last_card_at=$SECONDS
+            fi
+        elif view_shows_done_card "$selected"; then
+            # A done session, browsed from the list: its summary, not its
+            # screen. Drawn once per selection; i/Enter moves the focus to
+            # this pane, and the next poll attaches as for any session.
+            if [[ "$last_attached" != "__done_${selected}__" ]]; then
+                show_done_card "$selected"
+                last_attached="__done_${selected}__"
             fi
         elif ! session_tmux has-session -t "$selected" 2>/dev/null; then
             # Session doesn't exist in tmux - check if dormant

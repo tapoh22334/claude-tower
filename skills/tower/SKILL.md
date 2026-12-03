@@ -6,11 +6,12 @@ description: >-
   「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
   「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
   言ったとき、`tower rename` / `tower list --long|--json` / `tower restore` /
-  `tower open` / `tower project new` / `tower capture` / `tower send` を非対話で呼び、
+  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` を非対話で呼び、
   結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
   止まってるセッション / 他のセッション / 伝えて / 送って / 画面を見て / send / capture /
+  完了にして / 終わったセッション / 完了したもの / done /
   tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
@@ -39,6 +40,8 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「止まってるセッションある?」「いま動いてるのはどれ?」 | **全体の状態を見る** | `$TOWER list --json` |
 | 「payments のセッションは何で止まってる?」 | **他のセッションを調べる** | 下の「他のセッションを調べる・伝える」の手順 |
 | 「payments のセッションに、テストを先に直せと伝えて」「foo で /review を使わせて」 | **他のセッションに伝える** | `$TOWER send <id> --text-file -` |
+| 「このセッションを完了にして」 | **完了にする** | 下の「完了にする」の手順 |
+| 「終わったセッションある?」「完了したものを見せて」 | **完了したセッションを見る** | `$TOWER list --json --done` の `name` と `summary` を読み上げる |
 
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
@@ -51,6 +54,18 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 - プロジェクトはセッションが 0 でも Navigator に残る。「foo を一覧から外して」は
   `$TOWER project rm <dir>`(セッションが残っていれば exit 1 で断られる。
   ディレクトリは消えない)。
+
+## 完了にする
+
+作業を終えたセッションに「完了」の印と要約を付ける。完了のセッションは、利用者が要約を
+読んで確かめ、Tower から削除するまで、Navigator に ✔ で表示される。safe-close は、
+閉じると判定したときにこの手順を使う。
+
+1. 要約を 3 行で書く。各行の頭は「目的:」「実施したこと:」「結果:」にする。結果の行には、
+   主題が完了したか、続きをどの issue から始めるかを書く。
+2. `$TOWER done --summary-file -` に要約を標準入力で渡す。今いるセッションが対象になる。
+   Tower の pane の外では `--session <id>` が要る。
+3. 印を外すときは `$TOWER done --clear` を呼ぶ。`tower send` で新しい指示を送ったときも外れる。
 
 ## 名前の付け方
 
