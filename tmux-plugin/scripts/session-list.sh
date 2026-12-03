@@ -18,7 +18,9 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 first prompt; dir and transcript "" when unknown)
 #   --json        a JSON array, one object per session (#157), for programs
 #                 such as the MCP server: id, state, wait, name, title, dir,
-#                 transcript, last_activity, attention, shells, agents.
+#                 transcript, last_activity, attention, shells, agents,
+#                 shares_conversation_with (another running session whose
+#                 pane runs the same conversation; "" when none, #176).
 #                 wait is the older, raw signal (input, permission, question;
 #                 "" when working or not running). attention is the answer to
 #                 "does it need a person" (see lib/session-attention.sh): only
@@ -142,11 +144,13 @@ _json_line() {
     esac
     # Bare call: it answers in globals.
     session_attention "$session_id" "$state"
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s}' \
+    local shared
+    shared=$(shared_conversation_with "$session_id")
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s}' \
         "$(_json_str "$session_id")" "$(_json_str "$state")" "$(_json_str "$wait")" \
         "$(_json_str "$name")" "$(_json_str "$title")" "$(_json_str "$dir")" \
         "$(_json_str "$jsonl")" "$activity" "$(_json_str "$ATTENTION")" \
-        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}"
+        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "$(_json_str "$shared")"
 }
 
 if ((long || json)) || [[ -n "$want_state" ]]; then

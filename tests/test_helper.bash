@@ -37,6 +37,10 @@ export CLAUDE_TOWER_QUICK_CMD_DIR="${CLAUDE_TOWER_TEST_ROOT}/quick"
 export CLAUDE_TOWER_SESSION_SOCKET="${CLAUDE_TOWER_SESSION_SOCKET:-tower-test-${CLAUDE_TOWER_TEST_RUN_ID##*/}}"
 export CLAUDE_TOWER_NAV_SOCKET="${CLAUDE_TOWER_NAV_SOCKET:-tower-test-nav-${CLAUDE_TOWER_TEST_RUN_ID##*/}}"
 export CLAUDE_TOWER_PROGRAM="${CLAUDE_TOWER_PROGRAM:-sleep 30}"
+# A shell inside a session Tower restored inherits TOWER_START_DETACH from
+# the restore; left set, every start under test types in the background and
+# the tests that read what was typed see nothing.
+unset TOWER_START_DETACH
 
 # Pin the terminal geometry every test sees.
 #

@@ -132,6 +132,8 @@ LIVE1="11111111-1111-4111-8111-111111111111"
 
 @test "resume: r restarts the session the user was last in, not the launch id" {
     build_live_id_map
+    # The session is dormant by the time r restarts it: its claude has exited.
+    list_live_claude_processes() { :; }
     session_tmux() { case "$1" in has-session) return 1 ;; new-session) return 0 ;; *) echo "tmux $*" ;; esac; }
     _wait_for_shell_ready() { :; }
     _resolve_tower_program() { echo /usr/bin/claude; }
@@ -200,4 +202,113 @@ LIVE1="11111111-1111-4111-8111-111111111111"
     canon_project_dir() { printf '%s\n' "$1"; }
     run project_session_count /p/one
     [ "$output" = "1" ]
+}
+
+# --- guards against a wrong live id (#176) ------------------------------------
+
+LIVE2="22222222-2222-4222-8222-222222222222"
+
+@test "live id guard: another registered session's id is not recorded, and the refusal is logged" {
+    save_metadata "tower_$LIVE1" "" /p/one
+    build_live_id_map
+    run grep '^live_id=' "$TOWER_METADATA_DIR/tower_reg-0000.meta"
+    [ "$status" -ne 0 ]
+    grep -q "live_id not recorded: tower_reg-0000 pane runs $LIVE1, which is tower_$LIVE1" "$TOWER_LOG_FILE"
+}
+
+@test "live id guard: an id that is another session's recorded live_id is not recorded" {
+    save_metadata tower_other-0000 "" /p/one
+    record_live_id tower_other-0000 "$LIVE1"
+    build_live_id_map
+    run grep '^live_id=' "$TOWER_METADATA_DIR/tower_reg-0000.meta"
+    [ "$status" -ne 0 ]
+}
+
+@test "live id log: a change is logged with the old id, the new id, pid and tty" {
+    build_live_id_map
+    grep -q "live_id tower_reg-0000: reg-0000 -> $LIVE1 (pid 501, /dev/pts/7)" "$TOWER_LOG_FILE"
+}
+
+@test "shared conversation: two panes on one conversation name each other" {
+    session_tmux() {
+        case "$1" in
+            list-panes) printf 'tower_reg-0000\t/dev/pts/7\ntower_twin-0000\t/dev/pts/8\n' ;;
+            *) return 1 ;;
+        esac
+    }
+    ps() { printf ' 501 pts/7\n 503 pts/8\n'; }
+    printf '{"pid":503,"sessionId":"%s","cwd":"/p/one","kind":"interactive"}\n' "$LIVE1" >"$CLAUDE_LIVE_SESSIONS_DIR/503.json"
+    list_live_claude_processes() { printf '%s\t501\t/p/one\n%s\t503\t/p/one\n' "$LIVE1" "$LIVE1"; }
+    build_live_id_map
+    [ "$(shared_conversation_with tower_reg-0000)" = tower_twin-0000 ]
+    [ "$(shared_conversation_with tower_twin-0000)" = tower_reg-0000 ]
+}
+
+@test "shared conversation: a session alone on its conversation shares with nobody" {
+    build_live_id_map
+    [ -z "$(shared_conversation_with tower_reg-0000)" ]
+}
+
+@test "resume guard: a conversation another claude already runs is not resumed again" {
+    build_live_id_map
+    # tower_reg-0000 is dormant here, but its conversation runs as pid 501
+    # elsewhere (another pane resumed it): a second resume would merge them.
+    session_tmux() { case "$1" in has-session) return 1 ;; new-session) echo "created" ;; *) echo "tmux $*" ;; esac; }
+    _wait_for_shell_ready() { :; }
+    _resolve_tower_program() { echo /usr/bin/claude; }
+    run start_claude_session tower_reg-0000 "$BATS_TEST_TMPDIR" resume
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"already running (pid 501)"* ]]
+    [[ "$output" != *created* ]]
+    grep -q "resume refused: tower_reg-0000 would resume $LIVE1" "$TOWER_LOG_FILE"
+}
+
+@test "live id guard: a refusal is logged once, not on every rebuild" {
+    save_metadata "tower_$LIVE1" "" /p/one
+    build_live_id_map
+    build_live_id_map
+    build_live_id_map
+    [ "$(grep -c "live_id not recorded" "$TOWER_LOG_FILE")" -eq 1 ]
+}
+
+@test "live id: an id read from argv (no Claude record) is shown but not recorded" {
+    rm -f "$CLAUDE_LIVE_SESSIONS_DIR/501.json"
+    build_live_id_map
+    [ "$(live_claude_id tower_reg-0000)" = "$LIVE1" ]
+    run grep '^live_id=' "$TOWER_METADATA_DIR/tower_reg-0000.meta"
+    [ "$status" -ne 0 ]
+}
+
+@test "resume guard: a /clear'd process (argv still names the old id) does not block resuming the old one" {
+    # pid 501's argv says LIVE2 (it was started with --resume LIVE2), its own
+    # record says LIVE1: LIVE2 is not running anywhere.
+    list_live_claude_processes() { printf '%s\t501\t/p/one\n' "$LIVE2"; }
+    [ -z "$(conversation_running_pid "$LIVE2")" ]
+    [ "$(conversation_running_pid "$LIVE1")" = 501 ]
+}
+
+@test "copy: a forked process is read as the copy's id, not the source's" {
+    local src=33333333-3333-4333-8333-333333333333 new=44444444-4444-4444-8444-444444444444
+    bash -c 'sleep 30; :' x --resume "$src" --fork-session --session-id "$new" &
+    local pid=$!
+    sleep 0.2
+    _set_live_session_id "$pid" fallback
+    kill "$pid" 2>/dev/null || true
+    [ "$LIVE_SESSION_ID" = "$new" ]
+}
+
+@test "shared conversation: the Navigator check needs no fork and agrees with the pair lookup" {
+    session_tmux() {
+        case "$1" in
+            list-panes) printf 'tower_reg-0000\t/dev/pts/7\ntower_twin-0000\t/dev/pts/8\n' ;;
+            *) return 1 ;;
+        esac
+    }
+    ps() { printf ' 501 pts/7\n 503 pts/8\n'; }
+    printf '{"pid":503,"sessionId":"%s","cwd":"/p/one","kind":"interactive"}\n' "$LIVE1" >"$CLAUDE_LIVE_SESSIONS_DIR/503.json"
+    list_live_claude_processes() { printf '%s\t501\t/p/one\n%s\t503\t/p/one\n' "$LIVE1" "$LIVE1"; }
+    build_live_id_map
+    is_conversation_shared tower_reg-0000
+    is_conversation_shared tower_twin-0000
+    ! is_conversation_shared tower_other-0000
 }

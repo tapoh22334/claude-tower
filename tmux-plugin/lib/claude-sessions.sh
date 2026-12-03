@@ -572,9 +572,17 @@ _set_live_session_id() {
     while IFS= read -r -d '' a; do
         argv+=("$a")
     done 2>/dev/null <"/proc/${pid}/cmdline" || true
+    local fork="" sid=""
     for ((i = 0; i + 1 < ${#argv[@]}; i++)); do
-        [[ "${argv[$i]}" == --resume ]] && rid="${argv[$((i + 1))]}"
+        case "${argv[$i]}" in
+            --resume) rid="${argv[$((i + 1))]}" ;;
+            --session-id) sid="${argv[$((i + 1))]}" ;;
+        esac
     done
+    for a in "${argv[@]}"; do [[ "$a" == --fork-session ]] && fork=1; done
+    # A copy (--resume SRC --fork-session --session-id NEW) runs NEW; read
+    # as SRC it made a dormant SRC look running elsewhere (#176).
+    [[ -n "$fork" && -n "$sid" ]] && rid="$sid"
     [[ "$rid" =~ ^[0-9a-fA-F-]{36}$ ]] && LIVE_SESSION_ID="$rid"
     return 0
 }
@@ -603,6 +611,7 @@ _set_live_session_id() {
 # once LIVE_PROCS_READY is set.
 # ----------------------------------------------------------------------------
 LIVE_ID_MAP=""
+LIVE_ID_SHARED=""
 TOWER_PANE_TTYS=""
 LIVE_PROCS_TABLE=""
 LIVE_PROCS_READY=""
@@ -625,6 +634,7 @@ _json_session_id() {
 # id that differs from the registered one. Call it bare (not under $(...)).
 build_live_id_map() {
     LIVE_ID_MAP=""
+    LIVE_ID_SHARED=""
     TOWER_PANE_TTYS=""
     # Taken before the pane check: paneless (dormant/external) rows are the
     # ones that ask is_claude_process_alive.
@@ -646,23 +656,68 @@ build_live_id_map() {
     [[ -n "$pids" ]] || return 0
     ptys=$(ps -o pid=,tty= -p "$pids" 2>/dev/null || true)
 
-    local session tty ppid ptty live registered
+    local session tty ppid ptty live registered from_json
     while IFS=$'\t' read -r session tty; do
         [[ "$session" == tower_* && -n "$tty" ]] || continue
         while read -r ppid ptty; do
             [[ -n "$ppid" && -n "$ptty" && "$ptty" != "?" ]] || continue
             [[ "/dev/$ptty" == "$tty" ]] || continue
-            live=$(_json_session_id "$ppid") || live=$(awk -F'\t' -v p="$ppid" '$2==p{print $1; exit}' <<<"$table")
+            from_json=1
+            live=$(_json_session_id "$ppid") || {
+                from_json=""
+                live=$(awk -F'\t' -v p="$ppid" '$2==p{print $1; exit}' <<<"$table")
+            }
             [[ -n "$live" ]] || continue
             LIVE_ID_MAP+="${session}"$'\t'"${live}"$'\n'
             registered="${session#tower_}"
-            if [[ "$live" != "$registered" ]]; then
-                record_live_id "$session" "$live"
+            # Only Claude's own record is persisted. The fallback is argv's
+            # --resume id, stale after a /clear; good enough for this build's
+            # display, wrong to resume from later (#176).
+            if [[ -n "$from_json" && "$live" != "$registered" ]]; then
+                record_live_id "$session" "$live" "pid $ppid, $tty"
             fi
             break
         done <<<"$ptys"
     done <<<"$panes"
+    # Sessions whose panes run one conversation between them (#176), one
+    # awk per build so a row asks without forking.
+    if [[ -n "$LIVE_ID_MAP" ]]; then
+        LIVE_ID_SHARED=$(awk -F'\t' 'NF == 2 { n[$2]++; s[NR] = $1; l[NR] = $2 }
+            END { for (i in s) if (n[l[i]] > 1) print s[i] }' <<<"$LIVE_ID_MAP")
+    fi
     return 0
+}
+
+# Does Tower session $1's pane run a conversation another pane runs too?
+# No fork: the Navigator asks once per row.
+is_conversation_shared() {
+    [[ -n "$LIVE_ID_SHARED" && $'\n'"$LIVE_ID_SHARED"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+# The pid of a claude process running conversation $1, if any. Claude's own
+# record wins over argv: after a /clear argv still names the old one.
+conversation_running_pid() {
+    local want="$1" sid pid _cwd js
+    while IFS=$'\t' read -r sid pid _cwd; do
+        [[ -n "$pid" ]] || continue
+        js=$(_json_session_id "$pid") || js="$sid"
+        if [[ "$js" == "$want" ]]; then
+            printf '%s\n' "$pid"
+            return 0
+        fi
+    done < <(list_live_claude_processes)
+    return 0
+}
+
+# The other running Tower session whose pane runs the same conversation as
+# $1's, from this build's LIVE_ID_MAP. Empty when none. Two panes on one
+# conversation write one transcript (#176); the list marks both rows.
+shared_conversation_with() {
+    local session_id="$1" mine line
+    is_conversation_shared "$session_id" || return 0
+    line=$(grep -m1 "^${session_id}"$'\t' <<<"$LIVE_ID_MAP") || return 0
+    mine="${line#*$'\t'}"
+    awk -F'\t' -v id="$mine" -v me="$session_id" '$2==id && $1!=me{print $1; exit}' <<<"$LIVE_ID_MAP"
 }
 
 # The Claude session id Tower session $1 (tower_<id>) really refers to: the
