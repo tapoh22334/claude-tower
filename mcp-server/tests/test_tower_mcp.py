@@ -243,3 +243,85 @@ def test_instructions_say_which_attention_values_need_the_user():
     for value in ("working", "background", "needs_reply", "needs_approval", "dormant", "broken"):
         assert value in text
     assert "Only needs_reply and needs_approval need the user" in tower_mcp.INSTRUCTIONS
+
+
+# --- wait_for_session -----------------------------------------------------------
+
+
+@pytest.fixture
+def polls(fake_tower, monkeypatch):
+    """wait_for_session against a scripted series of attention values, with no real sleeping."""
+    clock = {"t": 0.0}
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    monkeypatch.setattr(tower_mcp, "_clock", lambda: clock["t"])
+    base = json.loads((fake_tower.dir / "list.json").read_text())[0]
+
+    def script(*attentions, last_role="assistant"):
+        series = iter(attentions)
+        seen = []
+
+        def one(sid):
+            try:
+                seen.append(next(series))
+            except StopIteration:
+                pass
+            row = dict(base, attention=seen[-1])
+            if last_role == "user":
+                t = fake_tower.dir / "pending.jsonl"
+                t.write_text(json.dumps({"type": "user", "message": {"content": "続けて"}}) + "\n")
+                row["transcript"] = str(t)
+            return row
+
+        monkeypatch.setattr(tower_mcp, "_one", one)
+        return seen
+
+    script.clock = clock
+    return script
+
+
+def test_wait_returns_once_the_session_needs_the_user(polls):
+    seen = polls("working", "working", "background", "needs_reply")
+    r = tower_mcp.wait_for_session("tower_aaa", timeout_seconds=60)
+    assert r["done"] is True and r["attention"] == "needs_reply"
+    assert seen == ["working", "working", "background", "needs_reply"]
+    assert r["screen"] == "screen of tower_aaa\n"
+    assert r["messages"][-1]["text"] == "テストが 2 件落ちています"
+
+
+def test_wait_stops_at_a_permission_prompt(polls):
+    polls("working", "needs_approval")
+    r = tower_mcp.wait_for_session("tower_aaa", timeout_seconds=60)
+    assert r["done"] is True and r["attention"] == "needs_approval"
+
+
+def test_wait_times_out_with_still_working_so_the_caller_calls_again(polls):
+    polls("working")
+    r = tower_mcp.wait_for_session("tower_aaa", timeout_seconds=20)
+    assert r["done"] is False and r["attention"] == "working"
+    assert "again" in r["note"]
+    assert polls.clock["t"] <= 20 + tower_mcp.WAIT_POLL
+
+
+def test_wait_does_not_take_needs_reply_before_claude_answered_the_message(polls):
+    # the message was just sent: the screen is idle for a moment before the turn starts
+    polls("needs_reply", last_role="user")
+    r = tower_mcp.wait_for_session("tower_aaa", timeout_seconds=15)
+    assert r["done"] is False
+
+
+def test_wait_on_a_dormant_session_returns_at_once(polls):
+    seen = polls("dormant")
+    r = tower_mcp.wait_for_session("tower_aaa", timeout_seconds=60)
+    assert r["done"] is False and r["attention"] == "dormant"
+    assert len(seen) == 1 and "not running" in r["note"]
+
+
+def test_wait_asks_the_cli_for_one_session_by_id(fake_tower, monkeypatch):
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: None)
+    tower_mcp.wait_for_session("aaa", timeout_seconds=5)
+    assert "list --json --id tower_aaa" in fake_tower.log.read_text()
+
+
+def test_wait_is_a_registered_tool():
+    assert tower_mcp.wait_for_session in tower_mcp.TOOLS
+    assert "wait_for_session" in tower_mcp.INSTRUCTIONS

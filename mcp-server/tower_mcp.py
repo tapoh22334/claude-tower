@@ -85,6 +85,9 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - send_to_session types a message into a running session and submits it.
   Text starting with "/" runs that slash command or skill there. Confirm the
   target session and the message with the user before sending.
+- wait_for_session waits for a session's reply after send_to_session. It
+  returns once the session needs the user, or after timeout_seconds with
+  done=false; then call it again (tell the user it is still working).
 The user is often speaking, not typing: keep replies short and say session
 names, not ids.
 """
@@ -120,6 +123,14 @@ def _sessions(state: str | None = None) -> list[dict[str, Any]]:
     if state:
         args += ["--state", state]
     return json.loads(_tower(*args) or "[]")
+
+
+def _one(session_id: str) -> dict[str, Any]:
+    """One session by exact id, without listing every session (half a second, not fifteen)."""
+    rows = json.loads(_tower("list", "--json", "--id", session_id) or "[]")
+    if not rows:
+        raise ToolError(f"No session {session_id!r}")
+    return rows[0]
 
 
 def _ago(epoch: int, now: float | None = None) -> str:
@@ -279,6 +290,69 @@ def send_to_session(session: str, text: str, force: bool = False) -> dict[str, A
     return {"sent": True, "id": s["id"], "name": _summary(s)["name"]}
 
 
+WAIT_POLL = 3.0
+WAIT_MAX = 300
+NEEDS_USER = ("needs_reply", "needs_approval")
+_sleep = time.sleep
+_clock = time.monotonic
+
+
+def _lookup(session: str) -> dict[str, Any]:
+    """_resolve, but something shaped like an id goes straight to the one-session query.
+
+    --id matches exactly, so a name that happens to look like hex just falls
+    through to _resolve.
+    """
+    want = session.strip()
+    if re.fullmatch(r"(tower_)?[0-9a-f-]+", want):
+        try:
+            return _one(want if want.startswith("tower_") else f"tower_{want}")
+        except ToolError:
+            pass
+    return _resolve(want)
+
+
+def wait_for_session(session: str, timeout_seconds: int = 50) -> dict[str, Any]:
+    """Wait until a session needs the user (needs_reply or needs_approval), up to timeout_seconds.
+
+    Use after send_to_session to wait for the reply. When it returns done=false
+    the session is still working: call it again to keep waiting.
+    When done=true it carries the end of the screen and the last messages.
+    A dormant or broken session returns at once (nothing to wait for).
+    session: id (tower_<uuid>), bare uuid, or exact name.
+    timeout_seconds: how long to wait in this call (5 to 300).
+    """
+    s = _lookup(session)
+    sid = s["id"]
+    deadline = _clock() + max(5, min(int(timeout_seconds), WAIT_MAX))
+    while True:
+        attention = s.get("attention", "")
+        if attention in ("dormant", "broken"):
+            return {**_summary(s), "done": False, "note": "The session is not running; nothing to wait for."}
+        if attention in NEEDS_USER and not _reply_pending(s):
+            result = {**_summary(s), "done": True}
+            result["screen"] = _tower("capture", sid, "--lines", "30")
+            result["messages"] = _last_messages(s.get("transcript", ""), 3)
+            return result
+        if _clock() + WAIT_POLL > deadline:
+            return {**_summary(s), "done": False,
+                    "note": "Still working. Call wait_for_session again to keep waiting."}
+        _sleep(WAIT_POLL)
+        s = _one(sid)
+
+
+def _reply_pending(s: dict[str, Any]) -> bool:
+    """The last message is the user's: a message was just sent and the turn has not started.
+
+    For a moment after send_to_session the screen is idle (needs_reply) before
+    Claude picks the message up; that is not the reply.
+    """
+    if s.get("attention") != "needs_reply":
+        return False
+    last = _last_messages(s.get("transcript", ""), 1)
+    return bool(last) and last[-1]["role"] == "user"
+
+
 def restore_sessions(sessions: list[str] | None = None, all_dormant: bool = False) -> dict[str, Any]:
     """Start dormant sessions again.
 
@@ -336,7 +410,7 @@ def start_session(project: str, prompt: str = "") -> dict[str, Any]:
     return {"started": True, "id": session_id, "dir": directory}
 
 
-TOOLS = [list_sessions, find_sessions, read_session, send_to_session, restore_sessions, start_session]
+TOOLS = [list_sessions, find_sessions, read_session, send_to_session, wait_for_session, restore_sessions, start_session]
 
 
 # --- auth ---------------------------------------------------------------------
