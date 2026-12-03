@@ -1,0 +1,195 @@
+"""tower_mcp against a fake tower CLI: the tools reshape the CLI and nothing more,
+and the login allow-list refuses everyone not on it."""
+
+import json
+import os
+import stat
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import tower_mcp  # noqa: E402
+
+NOW = int(time.time())
+
+
+@pytest.fixture
+def fake_tower(tmp_path, monkeypatch):
+    transcript = tmp_path / "t.jsonl"
+    transcript.write_text(
+        "\n".join(
+            json.dumps(e)
+            for e in [
+                {"type": "user", "message": {"role": "user", "content": "決済の移行を進めて"}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "テストが 2 件落ちています"}]}},
+                {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},
+                {"type": "user", "message": {"content": "<command-name>/clear</command-name>"}},
+            ]
+        )
+        + "\n"
+    )
+    sessions = [
+        {"id": "tower_aaa", "state": "active", "wait": "input", "name": "payments 移行", "title": "決済の移行を進めて",
+         "dir": "/w/payments", "transcript": str(transcript), "last_activity": NOW - 600},
+        {"id": "tower_bbb", "state": "dormant", "wait": "", "name": "", "title": "音ライブラリ",
+         "dir": "/w/sound", "transcript": "", "last_activity": NOW - 86400 * 3},
+        {"id": "tower_ccc", "state": "busy", "wait": "", "name": "tower CLI 拡張", "title": "x",
+         "dir": "/w/claude-tower", "transcript": "", "last_activity": NOW - 5},
+    ]
+    (tmp_path / "list.json").write_text(json.dumps(sessions))
+    log = tmp_path / "calls.log"
+    script = tmp_path / "tower.sh"
+    script.write_text(f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" >> {log}
+case "$1" in
+  list) cat {tmp_path}/list.json ;;
+  capture) echo "screen of $2" ;;
+  send)
+    if [[ "$2" == tower_bbb ]]; then echo "Session is not running: tower_bbb (run 'tower restore tower_bbb' first)" >&2; exit 1; fi
+    cat > {tmp_path}/sent.txt; echo "$2" ;;
+esac
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(tower_mcp, "TOWER_SH", str(script))
+    return SimpleNamespace(dir=tmp_path, log=log)
+
+
+def test_list_sessions_most_recent_first_with_readable_age(fake_tower):
+    rows = tower_mcp.list_sessions()
+    assert [r["id"] for r in rows] == ["tower_ccc", "tower_aaa", "tower_bbb"]
+    assert rows[1]["last_activity"] == "10 min ago"
+    assert rows[1]["waiting"] == "input"
+    # an unnamed session falls back to its first prompt
+    assert rows[2]["name"] == "音ライブラリ"
+
+
+def test_list_sessions_passes_state_to_the_cli(fake_tower):
+    tower_mcp.list_sessions("dormant")
+    assert "list --json --state dormant" in fake_tower.log.read_text()
+
+
+def test_find_sessions_matches_every_word_across_name_title_dir(fake_tower):
+    assert [r["id"] for r in tower_mcp.find_sessions("payments")] == ["tower_aaa"]
+    assert [r["id"] for r in tower_mcp.find_sessions("tower cli")] == ["tower_ccc"]
+    assert tower_mcp.find_sessions("payments sound") == []
+
+
+def test_read_session_by_name_has_screen_and_text_messages_only(fake_tower):
+    r = tower_mcp.read_session("payments 移行")
+    assert r["id"] == "tower_aaa"
+    assert r["screen"].strip() == "screen of tower_aaa"
+    assert r["messages"] == [
+        {"role": "user", "text": "決済の移行を進めて"},
+        {"role": "assistant", "text": "テストが 2 件落ちています"},
+    ]
+
+
+def test_read_session_dormant_has_no_screen_and_does_not_capture(fake_tower):
+    r = tower_mcp.read_session("bbb")
+    assert r["screen"] == ""
+    assert "capture" not in fake_tower.log.read_text()
+
+
+def test_read_session_unknown_is_a_tool_error(fake_tower):
+    with pytest.raises(ToolError, match="No session"):
+        tower_mcp.read_session("nothing like this")
+
+
+def test_send_passes_text_on_stdin_untouched(fake_tower):
+    text = "/review 先にテストを直して; 終わったら報告"
+    r = tower_mcp.send_to_session("tower_aaa", text)
+    assert r == {"sent": True, "id": "tower_aaa", "name": "payments 移行"}
+    assert (fake_tower.dir / "sent.txt").read_text() == text
+    assert "send tower_aaa --text-file -" in fake_tower.log.read_text()
+    assert "--force" not in fake_tower.log.read_text()
+
+
+def test_send_force_is_forwarded(fake_tower):
+    tower_mcp.send_to_session("aaa", "1", force=True)
+    assert "send tower_aaa --text-file - --force" in fake_tower.log.read_text()
+
+
+def test_send_cli_refusal_becomes_a_tool_error_with_its_reason(fake_tower):
+    with pytest.raises(ToolError, match="tower restore"):
+        tower_mcp.send_to_session("tower_bbb", "hello")
+
+
+# --- the allow-list -----------------------------------------------------------
+
+
+async def _call_list(monkeypatch, claims):
+    import fastmcp.server.dependencies as deps
+
+    token = SimpleNamespace(claims=claims) if claims is not None else None
+    monkeypatch.setattr(deps, "get_access_token", lambda: token)
+    server = tower_mcp.build(no_auth=True)
+    server.add_middleware(tower_mcp.AllowGitHubIds({"20082385"}))
+    async with Client(server) as c:
+        return await c.call_tool("list_sessions", {})
+
+
+async def test_allow_list_refuses_a_request_without_a_token(fake_tower, monkeypatch):
+    with pytest.raises(Exception, match="not allowed"):
+        await _call_list(monkeypatch, None)
+
+
+async def test_allow_list_refuses_a_token_without_an_id(fake_tower, monkeypatch):
+    with pytest.raises(Exception, match="not allowed"):
+        await _call_list(monkeypatch, {"login": "tapoh22334"})
+
+
+async def test_allow_list_refuses_another_github_login(fake_tower, monkeypatch):
+    with pytest.raises(Exception, match="not allowed"):
+        await _call_list(monkeypatch, {"sub": "999", "login": "tapoh22334"})
+
+
+async def test_allow_list_hides_the_tool_list_from_others(fake_tower, monkeypatch):
+    import fastmcp.server.dependencies as deps
+
+    monkeypatch.setattr(deps, "get_access_token", lambda: SimpleNamespace(claims={"sub": "999", "login": "tapoh22334"}))
+    server = tower_mcp.build(no_auth=True)
+    server.add_middleware(tower_mcp.AllowGitHubIds({"20082385"}))
+    async with Client(server) as c:
+        with pytest.raises(Exception, match="not allowed"):
+            await c.list_tools()
+
+
+async def test_allow_list_lets_the_owner_in(fake_tower, monkeypatch):
+    result = await _call_list(monkeypatch, {"sub": "20082385", "login": "renamed"})
+    assert "tower_aaa" in json.dumps(result.structured_content, ensure_ascii=False)
+
+
+def test_build_with_auth_installs_the_allow_list_and_claude_only_redirects(monkeypatch):
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "id")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("TOWER_MCP_BASE_URL", "https://tower.example/")
+    monkeypatch.delenv("TOWER_MCP_ALLOWED_GITHUB_IDS", raising=False)
+    server = tower_mcp.build()
+    gates = [m for m in server.middleware if isinstance(m, tower_mcp.AllowGitHubIds)]
+    assert len(gates) == 1 and gates[0].ids == {"20082385"}
+    assert server.auth._allowed_client_redirect_uris == tower_mcp.CLAUDE_REDIRECT_URIS
+
+
+def test_no_auth_is_refused_on_the_public_port(monkeypatch):
+    monkeypatch.setenv("TOWER_MCP_NO_AUTH", "1")
+    monkeypatch.delenv("TOWER_MCP_PORT", raising=False)
+    with pytest.raises(SystemExit, match="refused"):
+        tower_mcp.main()
+
+
+def test_send_strips_control_characters_but_keeps_lines(fake_tower):
+    tower_mcp.send_to_session("aaa", "ok\x1b[201~2\r\nnext\tline\x07")
+    assert (fake_tower.dir / "sent.txt").read_text() == "ok[201~2\nnext\tline"
+
+
+async def test_tools_run_off_the_event_loop(fake_tower):
+    server = tower_mcp.build(no_auth=True)
+    async with Client(server) as c:
+        r = await c.call_tool("find_sessions", {"query": "payments"})
+    assert "tower_aaa" in json.dumps(r.structured_content)

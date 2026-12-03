@@ -1,0 +1,366 @@
+"""MCP server for claude-tower (#158).
+
+A second interface to Tower next to the Navigator: a remote client such as
+the Claude app on a phone can look over every session, read one, and send it
+a message or a /skill. Tower's logic stays in the `tower` CLI; every tool
+here calls it and reshapes the result, nothing more.
+
+Run:
+    uv run tower_mcp.py          # GitHub OAuth, settings from the env
+    TOWER_MCP_NO_AUTH=1 TOWER_MCP_PORT=8766 uv run tower_mcp.py
+                                 # local testing; refused on the public port
+
+Environment (normally from ~/.config/claude-tower/mcp.env):
+    TOWER_MCP_BASE_URL       public https URL, no trailing slash. The
+                             claude.ai connector URL must be exactly this plus
+                             "/mcp", and the GitHub OAuth App callback exactly
+                             this plus "/auth/callback"; any other spelling
+                             fails authorization (invalid_target).
+    GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   the GitHub OAuth App
+    TOWER_MCP_ALLOWED_GITHUB_IDS  numeric GitHub user ids allowed in,
+                             comma-separated (default: the owner's). Ids, not
+                             logins: a login freed by a rename can be taken.
+    TOWER_MCP_PORT           listen port on 127.0.0.1 (default 8765, the one
+                             the Cloudflare tunnel forwards to)
+    TOWER_SH                 tower.sh to call (default: this repo's)
+
+Sending text into a session is the same as typing at a shell that can run
+anything. So the server listens on 127.0.0.1 only (the tunnel reaches it
+there), refuses every tool listing and call from a GitHub account that is
+not allow-listed, hands tokens only to claude.ai's own redirect URIs (any
+other client could otherwise ask the owner for a token with one consent
+click), and strips control characters from what it types, so a message
+cannot end the paste early and press keys of its own.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+import anyio
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware, MiddlewareContext
+
+REPO = Path(__file__).resolve().parent.parent
+TOWER_SH = os.environ.get("TOWER_SH", str(REPO / "tmux-plugin" / "scripts" / "tower.sh"))
+CLI_TIMEOUT = 60
+PUBLIC_PORT = 8765
+OWNER_GITHUB_ID = "20082385"  # tapoh22334
+CLAUDE_REDIRECT_URIS = [
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+]
+
+INSTRUCTIONS = """\
+Tower manages the user's Claude Code sessions on their machine.
+Each session has an id like tower_<uuid>, a state, and usually a name.
+
+- list_sessions shows every session. state "busy" means working; "active"
+  means running and idle; "dormant" means stopped (needs restoring).
+  waiting tells what a running session waits on: "input" (its turn ended),
+  "permission" or "question" (a prompt is on its screen).
+- find_sessions narrows by words in the name, first prompt or directory.
+  When the user names a session loosely, find it first; if several match,
+  read the names back and let the user choose.
+- read_session shows the end of a session's screen and its last messages.
+- send_to_session types a message into a running session and submits it.
+  Text starting with "/" runs that slash command or skill there. Confirm the
+  target session and the message with the user before sending.
+The user is often speaking, not typing: keep replies short and say session
+names, not ids.
+"""
+
+
+# --- the CLI ----------------------------------------------------------------
+
+
+def _tower(*args: str, stdin: str | None = None) -> str:
+    """Run the tower CLI; its stdout on success, ToolError with stderr on failure."""
+    try:
+        proc = subprocess.run(
+            [TOWER_SH, *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=CLI_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise ToolError(f"tower {args[0]} timed out after {CLI_TIMEOUT}s") from e
+    if proc.returncode != 0:
+        msg = _strip_ansi(proc.stderr).strip() or f"exit {proc.returncode}"
+        raise ToolError(f"tower {args[0]} failed: {msg}")
+    return proc.stdout
+
+
+def _strip_ansi(text: str) -> str:
+    return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+
+
+def _sessions(state: str | None = None) -> list[dict[str, Any]]:
+    args = ["list", "--json"]
+    if state:
+        args += ["--state", state]
+    return json.loads(_tower(*args) or "[]")
+
+
+def _ago(epoch: int, now: float | None = None) -> str:
+    if not epoch:
+        return "unknown"
+    secs = int((now or time.time()) - epoch)
+    if secs < 60:
+        return "just now"
+    if secs < 3600:
+        return f"{secs // 60} min ago"
+    if secs < 86400:
+        return f"{secs // 3600} h ago"
+    return f"{secs // 86400} days ago"
+
+
+def _summary(s: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": s["id"],
+        "name": s.get("name") or s.get("title") or "",
+        "first_prompt": s.get("title", ""),
+        "state": s["state"],
+        "waiting": s.get("wait", ""),
+        "dir": s.get("dir", ""),
+        "last_activity": _ago(int(s.get("last_activity") or 0)),
+    }
+
+
+def _resolve(session: str) -> dict[str, Any]:
+    """One session by exact id, bare uuid, or exact name."""
+    everything = _sessions()
+    want = session.strip()
+    for s in everything:
+        if want in (s["id"], s["id"].removeprefix("tower_")):
+            return s
+    named = [s for s in everything if want and want in (s.get("name"), s.get("title"))]
+    if len(named) == 1:
+        return named[0]
+    if named:
+        raise ToolError(f"{len(named)} sessions are named {want!r}; pass the id instead")
+    raise ToolError(f"No session {want!r}. Use find_sessions or list_sessions to get the id")
+
+
+def _message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(
+            b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"
+        )
+    return ""
+
+
+def _last_messages(transcript: str, count: int, max_chars: int = 1500) -> list[dict[str, str]]:
+    """The last `count` user/assistant text messages of a transcript."""
+    if not transcript or count <= 0:
+        return []
+    out: list[dict[str, str]] = []
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            lines = f.readlines()
+    except OSError:
+        return []
+    for line in reversed(lines):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if entry.get("type") not in ("user", "assistant") or entry.get("isMeta"):
+            continue
+        text = _message_text((entry.get("message") or {}).get("content")).strip()
+        if not text or text.startswith("<"):
+            continue  # tool results, command markup, system reminders
+        if len(text) > max_chars:
+            text = text[:max_chars] + " …"
+        out.append({"role": entry["type"], "text": text})
+        if len(out) >= count:
+            break
+    return list(reversed(out))
+
+
+# --- tools --------------------------------------------------------------------
+
+
+def _typeable(text: str) -> str:
+    """Text without control characters other than newline and tab.
+
+    An ESC in the text could end tmux's bracketed paste early ("\\x1b[201~")
+    and the rest would arrive as keystrokes, answering a prompt that send
+    otherwise refuses to type into.
+    """
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n"))
+
+
+def list_sessions(state: str | None = None) -> list[dict[str, Any]]:
+    """Every Tower session, most recently active first.
+
+    state: keep only one state: busy, active, dormant, starting, external, dead or lost.
+    """
+    rows = _sessions(state)
+    rows.sort(key=lambda s: int(s.get("last_activity") or 0), reverse=True)
+    return [_summary(s) for s in rows]
+
+
+def find_sessions(query: str) -> list[dict[str, Any]]:
+    """Sessions whose name, first prompt or directory contains every word of query."""
+    words = [w.lower() for w in query.split() if w]
+    if not words:
+        raise ToolError("query is empty")
+    hits = []
+    for s in _sessions():
+        hay = " ".join(str(s.get(k, "")) for k in ("name", "title", "dir")).lower()
+        if all(w in hay for w in words):
+            hits.append(s)
+    hits.sort(key=lambda s: int(s.get("last_activity") or 0), reverse=True)
+    return [_summary(s) for s in hits]
+
+
+def read_session(session: str, screen_lines: int = 40, messages: int = 6) -> dict[str, Any]:
+    """What a session is doing: the end of its screen (when running) and its last messages.
+
+    session: id (tower_<uuid>), bare uuid, or exact name.
+    """
+    s = _resolve(session)
+    result = _summary(s)
+    if s["state"] in ("busy", "active", "starting"):
+        n = str(max(1, min(int(screen_lines), 200)))
+        result["screen"] = _tower("capture", s["id"], "--lines", n)
+    else:
+        result["screen"] = ""
+    result["messages"] = _last_messages(s.get("transcript", ""), max(0, min(int(messages), 30)))
+    return result
+
+
+def send_to_session(session: str, text: str, force: bool = False) -> dict[str, Any]:
+    """Type text into a running session and submit it. Text starting with "/" runs that skill/command.
+
+    session: id (tower_<uuid>), bare uuid, or exact name.
+    force: send even while a permission prompt or question is on its screen
+           (only when answering that prompt is the point).
+    A busy session takes the message after its current turn. A dormant one is refused.
+    """
+    s = _resolve(session)
+    args = ["send", s["id"], "--text-file", "-"]
+    if force:
+        args.append("--force")
+    clean = _typeable(text)
+    if not clean.strip():
+        raise ToolError("Nothing to send: the text is empty")
+    _tower(*args, stdin=clean)
+    return {"sent": True, "id": s["id"], "name": _summary(s)["name"]}
+
+
+TOOLS = [list_sessions, find_sessions, read_session, send_to_session]
+
+
+# --- auth ---------------------------------------------------------------------
+
+
+class AllowGitHubIds(Middleware):
+    """Refuse any request whose GitHub user id is not allow-listed.
+
+    GitHubProvider proves who the caller is, not that they are welcome: any
+    GitHub account can complete the OAuth flow. The id ("sub") is checked,
+    not the login, because a login freed by a rename can be registered by
+    someone else.
+    """
+
+    def __init__(self, ids: set[str]):
+        self.ids = {i.strip() for i in ids if i.strip()}
+
+    def _check(self) -> None:
+        from fastmcp.server.dependencies import get_access_token
+
+        token = get_access_token()
+        sub = str((token.claims or {}).get("sub", "")) if token else ""
+        if not sub or sub not in self.ids:
+            raise ToolError("This GitHub account is not allowed to use Tower")
+
+    # Every operation that reveals or does anything. initialize itself is let
+    # through so the client gets this message instead of a bare protocol error.
+    async def on_list_tools(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_list_resources(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_read_resource(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_list_resource_templates(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_list_prompts(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+    async def on_get_prompt(self, context: MiddlewareContext, call_next):
+        self._check()
+        return await call_next(context)
+
+
+def _off_loop(fn):
+    """The tool as a coroutine that runs fn in a worker thread.
+
+    The CLI takes seconds; run on the event loop, it would stall every other
+    request, OAuth included, for as long.
+    """
+    import functools
+
+    @functools.wraps(fn)
+    async def run(*args, **kwargs):
+        return await anyio.to_thread.run_sync(functools.partial(fn, *args, **kwargs))
+
+    return run
+
+
+def build(no_auth: bool = False) -> FastMCP:
+    auth = None
+    middleware: list[Middleware] = []
+    if not no_auth:
+        from fastmcp.server.auth.providers.github import GitHubProvider
+
+        auth = GitHubProvider(
+            client_id=os.environ["GITHUB_CLIENT_ID"],
+            client_secret=os.environ["GITHUB_CLIENT_SECRET"],
+            base_url=os.environ["TOWER_MCP_BASE_URL"].rstrip("/"),
+            allowed_client_redirect_uris=CLAUDE_REDIRECT_URIS,
+            required_scopes=["read:user"],
+        )
+        allowed = os.environ.get("TOWER_MCP_ALLOWED_GITHUB_IDS", OWNER_GITHUB_ID)
+        middleware.append(AllowGitHubIds(set(allowed.split(","))))
+    server = FastMCP(name="claude-tower", instructions=INSTRUCTIONS, auth=auth, middleware=middleware)
+    for fn in TOOLS:
+        server.tool(_off_loop(fn))
+    return server
+
+
+def main() -> None:
+    no_auth = os.environ.get("TOWER_MCP_NO_AUTH") == "1"
+    port = int(os.environ.get("TOWER_MCP_PORT", str(PUBLIC_PORT)))
+    if no_auth and port == PUBLIC_PORT:
+        # The tunnel forwards this port to the internet.
+        raise SystemExit(f"TOWER_MCP_NO_AUTH=1 is refused on port {PUBLIC_PORT}; set TOWER_MCP_PORT to another port")
+    build(no_auth=no_auth).run(transport="http", host="127.0.0.1", port=port)
+
+
+if __name__ == "__main__":
+    main()

@@ -79,3 +79,18 @@ jobs:
       - name: Run ShellCheck on test scripts
         run: |
           shellcheck --exclude=SC2034,SC1091 tests/run_tests.sh tests/run_integration_tests.sh tests/run_all_tests.sh || true
+
+  # MCP server (Python) - tools against a fake tower CLI, plus the login allow-list
+  mcp-server:
+    name: MCP Server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Run tests
+        run: uv run --frozen --group dev pytest -q tests

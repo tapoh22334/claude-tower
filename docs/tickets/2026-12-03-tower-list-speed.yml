@@ -1,0 +1,22 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-tower-list-speed.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+stories:
+  - issue: 156
+    title: iPhone の Claude から音声で、Tower のセッション全体を調べて操作できるようにする
+    children:
+      - issue: 170
+        title: tower list --json が数秒以内に応答するようにする
+        body: |
+          ## やること
+          音声で「止まっているセッションある?」と聞いてから答えが返るまでに、30 秒近くかかる。MCP の `list_sessions` が呼び出す `tower list --json` が遅いためである。2026-12-03 に nuc11 で 35 セッションを対象に測ったところ、`list --json` は 15.3 秒、`list --long` は 8.7 秒、状態だけを出力する `list raw` でも 6.1 秒かかった。MCP を経由すると 24.8 秒になった。
+
+          時間の大半は、セッションごとの状態の判定にかかっている。Navigator は同じ判定をバックグラウンドで繰り返しているが、そのキャッシュは描画済みの行で、データとしては使えない。判定の結果をデータとして共有するか、判定そのものを速くし、Navigator と CLI の両方が速くなるようにする。
+
+          ## 完了条件
+          - [ ] 35 セッション程度で、`tower list --json` が 3 秒以内に返る
+          - [ ] 返る状態が、その時点の Navigator の表示と一致する

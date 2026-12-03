@@ -1,0 +1,12 @@
+[project]
+name = "tower-mcp"
+version = "0.1.0"
+description = "MCP server exposing the claude-tower CLI (list, read, send) to remote clients such as claude.ai"
+requires-python = ">=3.11"
+dependencies = ["fastmcp>=2.13,<3"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
