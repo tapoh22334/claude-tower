@@ -74,5 +74,7 @@ screen=$(session_tmux capture-pane -t "=${SESSION}:^" -p -J -S -200 2>/dev/null)
     handle_error "Cannot read the screen of $SESSION"
     exit 1
 }
-printf '%s\n' "$screen" | grep -v '^[[:space:]]*$' | tail -n "$LINES_WANTED"
+# tmux 3.2 keeps the trailing blanks of a -J line; strip them so a line
+# reads the same on every tmux.
+printf '%s\n' "$screen" | sed 's/[[:space:]]*$//' | grep -v '^$' | tail -n "$LINES_WANTED"
 exit 0

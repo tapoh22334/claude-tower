@@ -112,7 +112,7 @@ teardown() {
     # cat echoes the submitted line a second time: proof Enter was pressed
     local screen
     screen=$(screen_once_shown "tower_$B" $'hello from tower\nhello from tower')
-    [ "$(grep -c '^hello from tower$' <<<"$screen")" -eq 2 ]
+    [ "$(grep -c '^hello from tower *$' <<<"$screen")" -eq 2 ]
 }
 
 @test "send: text that looks like a tmux key name is sent literally" {
@@ -120,7 +120,7 @@ teardown() {
     [ "$status" -eq 0 ]
     local screen
     screen=$(screen_once_shown "tower_$B" $'Enter\nEnter')
-    [ "$(grep -c '^Enter$' <<<"$screen")" -eq 2 ]
+    [ "$(grep -c '^Enter *$' <<<"$screen")" -eq 2 ]
 }
 
 @test "send: a slash command reaches the session as typed" {
@@ -204,10 +204,13 @@ teardown() {
 @test "send: a prompt that appears after typing stops the Enter" {
     # The pane turns into a permission prompt between the check and Enter:
     # a stub program prints one as soon as it reads any input.
-    session_tmux kill-session -t "=tower_$B"
-    session_tmux new-session -d -s "tower_$B" -x 120 -y 30 \
+    # Its own session: killing B, the server's only one, would race the
+    # server's exit against new-session (seen on CI).
+    local C="cccccccc-0000-4000-8000-000000000003"
+    create_mock_metadata "tower_$C"
+    session_tmux new-session -d -s "tower_$C" -x 120 -y 30 \
         "bash -c 'read -rn1; echo; echo \"Do you want to proceed? [y/N]\"; sleep 30'"
-    run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0.5 "$TOWER" send "$B" "hello"
+    run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0.5 "$TOWER" send "$C" "hello"
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"permission"* ]]
 }
