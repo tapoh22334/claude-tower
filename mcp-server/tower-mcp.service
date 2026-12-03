@@ -1,0 +1,21 @@
+# systemd user unit for the Tower MCP server (#158).
+#   ln -s ~/.tmux/plugins/claude-tower/mcp-server/tower-mcp.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now tower-mcp
+# Runs the installed plugin's copy, so it follows the same updates as the
+# Navigator; restart it after updating the plugin. Listens on 127.0.0.1 only;
+# the Cloudflare tunnel reaches it there. A user unit cannot wait for the
+# network, so the first start after boot may fail and is retried.
+[Unit]
+Description=claude-tower MCP server
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.tmux/plugins/claude-tower/mcp-server
+EnvironmentFile=%h/.config/claude-tower/mcp.env
+Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/uv run --frozen --no-dev tower_mcp.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

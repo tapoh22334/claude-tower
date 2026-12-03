@@ -1,0 +1,40 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-tower-mcp-human.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+stories:
+  - issue: 156
+    title: iPhone の Claude から音声で、Tower のセッション全体を調べて操作できるようにする
+    children:
+      - issue: 168
+        title: Tower の MCP サーバを公開するための GitHub OAuth App と Cloudflare のホスト名を用意する
+        labels: [needs-human]
+        assignees: [tapoh22334]
+        body: |
+          ## やること
+          #158 の MCP サーバを claude.ai のコネクタとして公開するには、利用者のアカウントでしかできない設定が 3 つある。AI はサーバ本体を作り、nuc11 のローカル(`http://localhost:8765`)で動くことまでを確かめる。
+
+          1. **Cloudflare のホスト名を追加する。** Zero Trust ダッシュボードの Networks → Tunnels で、nuc11 のトンネルに Public Hostname を 1 つ追加する。
+             - ホスト名は、たとえば `tower-mcp.<ドメイン>` にする。
+             - Service は `HTTP`、URL は `localhost:8765` にする。
+             - Cloudflare Access は適用しない。claude.ai からの接続が Access で遮断されるためである。認証は MCP サーバ側の GitHub OAuth で行う。
+          2. **GitHub の OAuth App を作る。** GitHub の Settings → Developer settings → OAuth Apps → New OAuth App で作る。
+             - Homepage URL は `https://<1 のホスト名>` にする。
+             - Authorization callback URL は `https://<1 のホスト名>/auth/callback` にする。
+             - 作成後に Client ID と Client secret を、nuc11 の `~/.config/claude-tower/mcp.env` に次の形で書き、`chmod 600` にする。
+
+               ```
+               TOWER_MCP_BASE_URL=https://<1 のホスト名>
+               GITHUB_CLIENT_ID=<Client ID>
+               GITHUB_CLIENT_SECRET=<Client secret>
+               ```
+          3. **claude.ai にコネクタを登録する。** 1 と 2 が済み、AI がサーバを起動したあとに行う。claude.ai のウェブ版で Settings → Connectors → Add custom connector を開き、URL に `https://<1 のホスト名>/mcp` を入力する。URL は、`TOWER_MCP_BASE_URL` の末尾に `/mcp` を足した文字列と完全に一致させる。末尾に `/` を付けるなど少しでも違うと、認証が失敗する。GitHub のログイン画面が表示されたら、tapoh22334 でログインする。
+
+          サーバは、GitHub のユーザー ID が tapoh22334 の ID(20082385)と一致する利用者だけを受け付ける。ログイン名ではなく ID で照合するのは、名前を変えたあとに同じ名前を他人が取得できるためである。ほかのアカウントでログインしても、どの tool も実行できない。
+
+          ## 完了条件
+          - [ ] 1 と 2 が済み、`~/.config/claude-tower/mcp.env` がある(済んだらこの issue にコメントする。AI はそれを見てサーバを起動し、外部からの接続を確かめる)
+          - [ ] 3 が済み、iPhone の Claude アプリから Tower の tool が表示される
