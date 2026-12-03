@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# session-send.sh - `tower send`: type a message into a running session and
+# submit it (#157). A slash command (`/<skill> ...`) is just text that
+# starts with a slash, so it goes the same way.
+#
+#   tower send <id> <text>
+#   tower send <id> --text-file <path|->
+#   add --force to send while a permission prompt or a question is on screen
+#
+# On success the session id is the only thing on stdout. Exit 2 for a usage
+# error, 1 when the session is unknown, not running, or showing a prompt.
+#
+# What is refused, and why:
+# - A dormant session. Starting it as a side effect would surprise whoever
+#   reads the list; `tower restore` is the explicit way.
+# - A session waiting at a permission prompt or a numbered question. Typed
+#   text lands in that menu, where a digit or "y" picks an answer nobody
+#   meant to give. --force is for when picking the answer is the point.
+# A busy session is not refused: Claude queues what is typed while it works
+# and takes it when the turn ends.
+#
+# What is typed: the text goes through a tmux buffer filled from stdin and
+# is pasted as one bracketed paste. Passed as an argument instead, tmux reads
+# a trailing ";" as its own command separator and drops it, and turns "\;"
+# into ";". The paste also keeps several lines one message rather than one
+# submission per line. Enter follows after a short pause: sent together with
+# the text, Claude can take the Enter as part of the input and leave the
+# message unsent. Just before Enter the screen is checked again: a busy
+# session can raise a permission prompt in that pause, and Enter would then
+# pick its default answer.
+#
+# Every target is "=<id>": tmux otherwise falls back to a prefix match, and
+# a cut-short id would type into whichever session happens to start with it.
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOWER_SCRIPT_NAME="session-send.sh"
+source "$SCRIPT_DIR/../lib/common.sh"
+set +e
+
+usage() {
+    cat >&2 <<'USAGE'
+Usage: tower send <id> <text> [--force]
+       tower send <id> --text-file <path|-> [--force]
+USAGE
+}
+
+SESSION=""
+TEXT=""
+HAVE_TEXT=0
+TEXT_FILE=""
+FORCE=0
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --text-file)
+            if [[ -z "${2:-}" ]]; then
+                handle_error "--text-file needs a path (- for stdin)"
+                exit 2
+            fi
+            TEXT_FILE="$2"
+            shift
+            ;;
+        --force) FORCE=1 ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            if [[ -z "$SESSION" ]]; then
+                SESSION="$1"
+            elif ((HAVE_TEXT)); then
+                handle_error "Give the text as one argument (quote it), or use --text-file"
+                exit 2
+            else
+                TEXT="$1"
+                HAVE_TEXT=1
+            fi
+            ;;
+    esac
+    shift
+done
+
+if [[ -z "$SESSION" ]]; then
+    usage
+    exit 2
+fi
+if [[ -n "$TEXT_FILE" ]]; then
+    if ((HAVE_TEXT)); then
+        handle_error "Give either the text or --text-file, not both"
+        exit 2
+    fi
+    if [[ "$TEXT_FILE" == "-" ]]; then
+        TEXT=$(cat)
+    elif [[ -r "$TEXT_FILE" ]]; then
+        TEXT=$(<"$TEXT_FILE")
+    else
+        handle_error "Cannot read $TEXT_FILE"
+        exit 2
+    fi
+fi
+if [[ -z "${TEXT//[[:space:]]/}" ]]; then
+    handle_error "Nothing to send: the text is empty"
+    usage
+    exit 2
+fi
+
+if ! SESSION=$(ensure_tower_prefix "$SESSION"); then
+    handle_error "Invalid session id: $SESSION"
+    exit 2
+fi
+
+if ! session_tmux has-session -t "=$SESSION" 2>/dev/null; then
+    if has_metadata "$SESSION"; then
+        handle_error "Session is not running: $SESSION (run 'tower restore $SESSION' first)"
+    else
+        handle_error "Session not found: $SESSION"
+    fi
+    exit 1
+fi
+
+if ((!FORCE)); then
+    wait_kind=$(get_wait_state "$SESSION" 2>/dev/null) || wait_kind=""
+    case "$wait_kind" in
+        permission | question)
+            handle_error "Session is showing a $wait_kind prompt; the text would answer it. Read it with 'tower capture $SESSION', or pass --force"
+            exit 1
+            ;;
+    esac
+fi
+
+target="=${SESSION}:^"
+buffer="tower-send-$$"
+if ! printf '%s' "$TEXT" | session_tmux load-buffer -b "$buffer" - ||
+    ! session_tmux paste-buffer -p -d -b "$buffer" -t "$target"; then
+    session_tmux delete-buffer -b "$buffer" 2>/dev/null
+    handle_error "Could not type into $SESSION"
+    exit 1
+fi
+sleep "${CLAUDE_TOWER_SEND_ENTER_DELAY:-0.3}"
+
+# The typed text is on screen too, and may itself read like a prompt ("do
+# you want ..."), so it is taken out before the screen is classified.
+if ((!FORCE)); then
+    screen=$(session_tmux capture-pane -t "$target" -p 2>/dev/null | grep -v '^$' | tail -n 8)
+    first_line="${TEXT%%$'\n'*}"
+    [[ -n "${first_line//[[:space:]]/}" ]] && screen="${screen//"$first_line"/}"
+    wait_kind=$(classify_pane_wait "$screen")
+    case "$wait_kind" in
+        permission | question)
+            handle_error "A $wait_kind prompt appeared while typing; Enter was not pressed. The text is in the session's input. Read it with 'tower capture $SESSION'"
+            exit 1
+            ;;
+    esac
+fi
+
+if ! session_tmux send-keys -t "$target" Enter; then
+    handle_error "Could not submit the text in $SESSION"
+    exit 1
+fi
+
+handle_success "Sent to ${SESSION#tower_}" >&2
+echo "$SESSION"

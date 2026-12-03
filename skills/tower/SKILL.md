@@ -3,18 +3,21 @@ name: tower
 description: >-
   Claude セッションの中から claude-tower を操作する。利用者が「このセッションの
   名前を○○にして」「全セッションの名前を付け直して」「休眠中のセッションを全部戻して」
-  「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」のように
-  言ったとき、`tower rename` / `tower list --long` / `tower restore` / `tower open` /
-  `tower project new` を非対話で呼び、結果を報告する。トリガー: セッション名 /
+  「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
+  「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
+  言ったとき、`tower rename` / `tower list --long|--json` / `tower restore` /
+  `tower open` / `tower project new` / `tower capture` / `tower send` を非対話で呼び、
+  結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
+  止まってるセッション / 他のセッション / 伝えて / 送って / 画面を見て / send / capture /
   tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
 # tower — セッションの中から Tower を動かす
 
 Tower の Navigator は外から眺める道具で、セッションの中からは何も言えなかった。
-この 3 コマンドはその口。すべて `tower` CLI(`$CLAUDE_TOWER_DIR/scripts/tower.sh`、
+これらのコマンドはその口。すべて `tower` CLI(`$CLAUDE_TOWER_DIR/scripts/tower.sh`、
 通常は `~/.tmux/plugins/claude-tower/tmux-plugin/scripts/tower.sh`)のサブコマンドで、
 確認プロンプトを出さず、成功時は**対象セッションの id を stdout に 1 行**だけ出す。
 人向けの文言は stderr。
@@ -33,6 +36,9 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「全セッションをリストアして」「休眠中のを全部戻して」 | **まとめて復元する** | 下の「まとめて復元する」の手順 |
 | 「これは foo で続けよう」「foo プロジェクトに移って」「別プロジェクトでやろう」 | **別プロジェクトで続ける** | 要約を書いて `$TOWER open <dir> --prompt-file -` に流す |
 | 「新しいプロジェクト bar を始めたい」「bar というリポジトリを作って」 | **新しいプロジェクトを始める** | `$TOWER project new bar [--prompt-file -]` |
+| 「止まってるセッションある?」「いま動いてるのはどれ?」 | **全体の状態を見る** | `$TOWER list --json` |
+| 「payments のセッションは何で止まってる?」 | **他のセッションを調べる** | 下の「他のセッションを調べる・伝える」の手順 |
+| 「payments のセッションに、テストを先に直せと伝えて」「foo で /review を使わせて」 | **他のセッションに伝える** | `$TOWER send <id> --text-file -` |
 
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
@@ -79,6 +85,28 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 3. 状態が dead(ディレクトリが消えた)と lost(transcript が消えた)のセッションは
    復元できないため、対象に含めない。必要なら `$TOWER list --state dead` で数を
    確かめ、報告に添える。
+
+## 他のセッションを調べる・伝える
+
+1. `$TOWER list --json` で全セッションを得る。1 要素が 1 セッションで、
+   `id`・`state`・`wait`・`name`・`title`・`dir`・`transcript`・`last_activity` を持つ。
+   - `state` が `busy` なら作業中である。`active` なら起動していて、作業していない。
+   - `wait` は起動中のセッションが何を待っているかを示す。`input` は次の指示、
+     `permission` は許可の確認、`question` は選択肢への回答である。
+   - `last_activity` は transcript が最後に書かれた時刻(epoch 秒)である。
+2. 利用者が名前や話題で指定したセッションは、`name`・`title`・`dir` から探す。
+   候補が複数あれば、名前を並べて選んでもらう。
+3. 画面の末尾は `$TOWER capture <id> [--lines N]` で読む。起動中のセッションにしか使えない。
+   経緯まで知りたいときは `transcript` のパスを Read で読む。
+4. 伝えるときは `$TOWER send <id> --text-file -` に本文を stdin で渡す。
+   `/<skill> ...` で始めればスキルを使わせられる。
+   - 作業中のセッションにも送れる。Claude は受け取った文を、今の作業が終わってから読む。
+   - 休眠中のセッションには送れない(exit 1)。先に `$TOWER restore <id>` で復元する。
+   - 許可の確認や選択肢が画面に出ているセッションには送れない(exit 1)。送った文が
+     その回答になるためである。回答を送ることが目的のときだけ `--force` を付ける。
+   - 文を入力してから Enter を押すまでに許可の確認が出たときは、Enter を押さずに exit 1 で終わる。
+     文は入力欄に残っているので、`capture` で画面を確かめてから次の手を決める。
+5. 送り先のセッションの応答は、少し待ってから `capture` で読む。
 
 ## コマンドは 1 回に 1 つ
 

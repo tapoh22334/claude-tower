@@ -8,6 +8,8 @@
 #   (none)      Launch Navigator UI
 #   list        List all sessions
 #   add         Add or create a session
+#   capture     Print the end of a running session's screen
+#   send        Type a message (or /skill) into a running session
 #   rename      Set or clear a session's Navigator display name
 #   open        Start a new session in a directory (optional initial prompt)
 #   project new Create a project directory, git init, start its first session
@@ -35,13 +37,21 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|add|rename|open|project new|project rm|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|open|project new|project rm|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
   list          List all sessions
     --long        Tab-separated: id state name title dir transcript
+    --json        JSON array: id state wait name title dir transcript last_activity
     --state S     Only state S (dormant, active, busy, dead, ...): ids only
+  capture       Print the last lines of a running session's screen
+    SESSION_ID    Session to read
+    --lines N     How many non-empty lines (default 40)
+  send          Type a message into a running session and submit it
+    SESSION_ID TEXT       Text to send; a /skill command works the same way
+    --text-file PATH      Text from a file (- = stdin)
+    --force               Send even while a permission prompt is on screen
   add           Add an existing session or start a new one
   rename        Set the Navigator display name of a session
     NAME          New name (omit the session inside a Tower pane)
@@ -111,6 +121,14 @@ main() {
             else
                 "$SCRIPT_DIR/session-list.sh" "$@"
             fi
+            ;;
+        capture)
+            shift
+            exec "$SCRIPT_DIR/session-capture.sh" "$@"
+            ;;
+        send)
+            shift
+            exec "$SCRIPT_DIR/session-send.sh" "$@"
             ;;
         add)
             shift
