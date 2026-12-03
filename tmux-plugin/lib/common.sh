@@ -2124,3 +2124,5 @@ nav_read_key() {
 # ============================================================================
 # shellcheck source=claude-sessions.sh
 source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
+# shellcheck source=session-attention.sh
+source "${BASH_SOURCE[0]%/*}/session-attention.sh"

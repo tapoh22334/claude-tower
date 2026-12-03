@@ -214,3 +214,41 @@ teardown() {
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"permission"* ]]
 }
+
+# --- attention (#174) --------------------------------------------------------
+
+@test "list --json: every session carries attention, shells and agents" {
+    run --separate-stderr "$TOWER" list --json
+    [ "$status" -eq 0 ]
+    [ "$(jq '[.[] | has("attention") and has("shells") and has("agents")] | all' <<<"$output")" = true ]
+    [ "$(jq -r --arg id "tower_$A" '.[] | select(.id == $id) | .attention' <<<"$output")" = dormant ]
+    [ "$(jq -r --arg id "tower_$B" '.[] | select(.id == $id) | .attention' <<<"$output")" = needs_reply ]
+}
+
+@test "list --json --id: one session, same object as in the full list" {
+    run --separate-stderr "$TOWER" list --json --id "$B"
+    [ "$status" -eq 0 ]
+    [ "$(jq length <<<"$output")" -eq 1 ]
+    [ "$(jq -r '.[0].id' <<<"$output")" = "tower_$B" ]
+    [ "$(jq -r '.[0].attention' <<<"$output")" = needs_reply ]
+}
+
+@test "list --json --id: an unknown session is exit 1" {
+    run --separate-stderr "$TOWER" list --json --id "tower_nope"
+    [ "$status" -eq 1 ]
+}
+
+@test "list --json --id: an id prefix does not reach a different session" {
+    run --separate-stderr "$TOWER" list --json --id "${B:0:4}"
+    [ "$status" -eq 1 ]
+}
+
+@test "list --json --id with --state is a usage error" {
+    run --separate-stderr "$TOWER" list --json --id "$B" --state dormant
+    [ "$status" -eq 2 ]
+}
+
+@test "list --id without --json is a usage error" {
+    run --separate-stderr "$TOWER" list --id "$B"
+    [ "$status" -eq 2 ]
+}

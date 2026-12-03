@@ -18,10 +18,16 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 first prompt; dir and transcript "" when unknown)
 #   --json        a JSON array, one object per session (#157), for programs
 #                 such as the MCP server: id, state, wait, name, title, dir,
-#                 transcript, last_activity. wait is what a live session is
-#                 waiting on (input, permission, question; "" when working or
-#                 not running); last_activity is the transcript's newest
-#                 write in epoch seconds, 0 when unknown.
+#                 transcript, last_activity, attention, shells, agents.
+#                 wait is the older, raw signal (input, permission, question;
+#                 "" when working or not running). attention is the answer to
+#                 "does it need a person" (see lib/session-attention.sh): only
+#                 needs_reply and needs_approval do. shells and agents count
+#                 the background work on its screen. last_activity is the
+#                 transcript's newest write in epoch seconds, 0 when unknown.
+#   --id ID       with --json: only that session, without working out the
+#                 state of every other one (a poller asks this every few
+#                 seconds; the full list takes several).
 #   --state S     only sessions in state S; without --long or --json, prints
 #                 the ids one per line, ready to hand to `tower restore`
 # A bare FORMAT word (raw, pretty) keeps the old behaviour; `json` is the
@@ -29,6 +35,7 @@ source "$SCRIPT_DIR/../lib/common.sh"
 format=""
 long=0
 json=0
+only_id=""
 want_state=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -43,6 +50,14 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --state=*) want_state="${1#--state=}" ;;
+        --id)
+            [[ $# -ge 2 ]] || {
+                handle_error "--id needs a session id"
+                exit 2
+            }
+            only_id="$2"
+            shift
+            ;;
         *) format="$1" ;;
     esac
     shift
@@ -76,6 +91,15 @@ _long_line() {
     title="${title//[$'\t\n']/ }"
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$session_id" "$state" "$name" "$title" "$dir" "$jsonl"
 }
+
+if [[ -n "$only_id" ]] && ((!json)); then
+    handle_error "--id works with --json only"
+    exit 2
+fi
+if [[ -n "$only_id" && -n "$want_state" ]]; then
+    handle_error "--id and --state cannot be combined"
+    exit 2
+fi
 
 if ((long && json)); then
     handle_error "--long and --json cannot be combined"
@@ -116,10 +140,13 @@ _json_line() {
             wait=$(get_wait_state "$session_id" 2>/dev/null) || wait=""
             ;;
     esac
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s}' \
+    # Bare call: it answers in globals.
+    session_attention "$session_id" "$state"
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s}' \
         "$(_json_str "$session_id")" "$(_json_str "$state")" "$(_json_str "$wait")" \
         "$(_json_str "$name")" "$(_json_str "$title")" "$(_json_str "$dir")" \
-        "$(_json_str "$jsonl")" "$activity"
+        "$(_json_str "$jsonl")" "$activity" "$(_json_str "$ATTENTION")" \
+        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}"
 }
 
 if ((long || json)) || [[ -n "$want_state" ]]; then
@@ -128,6 +155,27 @@ if ((long || json)) || [[ -n "$want_state" ]]; then
     # live_id the Navigator last recorded, stale when it is not running.
     # Called bare, not in $(...): it sets globals.
     build_live_id_map
+    if [[ -n "$only_id" ]]; then
+        if ! only_id=$(ensure_tower_prefix "$only_id"); then
+            handle_error "Invalid session id"
+            exit 2
+        fi
+        # Exact match only: get_display_state asks tmux without "=", and
+        # tmux would resolve a cut-short id to another session.
+        state=""
+        if session_tmux has-session -t "=$only_id" 2>/dev/null || has_metadata "$only_id"; then
+            state=$(get_display_state "$only_id")
+        fi
+        if [[ -z "$state" ]]; then
+            handle_error "Session not found: $only_id"
+            exit 1
+        fi
+        echo "["
+        _json_line "$only_id" "$state"
+        echo
+        echo "]"
+        exit 0
+    fi
     ((json)) && echo "["
     first=1
     while IFS=':' read -r session_id state; do

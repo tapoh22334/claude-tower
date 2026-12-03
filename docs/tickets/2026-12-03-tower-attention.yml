@@ -1,0 +1,74 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-tower-attention.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+stories:
+  - issue: 156
+    title: iPhone の Claude から音声で、Tower のセッション全体を調べて操作できるようにする
+    children:
+      - key: attention
+        issue: 174
+        title: セッションごとに人の対応が要るかを判定し、tower list --json と MCP で返す
+        body: |
+          ## やること
+          iPhone の Claude が、作業中のセッションを「止まっている」と誤って解釈した。状態(`state`)が busy で、待っているもの(`waiting`)が input の組み合わせだったためである。調べると、この組み合わせは「Claude の作業は終わったが、バックグラウンドのシェルが実行中である」状態だった(2026-12-03 に 5 セッションで確認)。`waiting` の意味は説明されておらず、組み合わせの解釈を読む側に任せていた。
+
+          判定は CLI で 1 か所にまとめる。`tower list --json` に `attention` 欄を加え、次のどれかを返す。判定の材料として、バックグラウンドのシェルの数(`shells`)とエージェントの数(`agents`)も返す。
+
+          | attention | 条件 | 人の対応 |
+          |---|---|---|
+          | working | Claude が作業中 | 不要 |
+          | background | 作業は終わったが、バックグラウンドのシェルかエージェントが実行中である | 原則不要 |
+          | needs_reply | 作業が終わり、何も実行されていない | 要る |
+          | needs_approval | 許可の確認か選択肢が画面に表示されている | 要る |
+          | dormant | 休眠中 | 必要に応じて |
+          | broken | ディレクトリか transcript が存在しない | 必要に応じて |
+
+          MCP のツール説明と INSTRUCTIONS には、人の対応が要るのは needs_reply と needs_approval だけだと書く。
+
+          ## 完了条件
+          - [ ] `tower list --json` の各要素に `attention`・`shells`・`agents` がある
+          - [ ] バックグラウンドのシェルだけが実行中のセッションは background になり、needs_reply にならない(テストで検証されている)
+          - [ ] MCP の `list_sessions` などが attention を返し、ツール説明と INSTRUCTIONS に各値の意味と「人の対応が要るのは needs_reply と needs_approval だけ」が書かれている
+      - key: wait
+        issue: 175
+        title: MCP から、指定したセッションが人の対応を待つ状態になるまで待てるようにする
+        body: |
+          ## やること
+          iPhone の Claude からセッションにメッセージを送ったあと、その返答を待つ手段がない。現状では、時間をおいて `read_session` を何度も呼ぶしかない。
+
+          MCP に待機用の tool を加える。指定したセッションの attention が needs_reply か needs_approval になるまで応答を返さない。引数で指定した時間が過ぎたら「まだ作業中」と返し、呼ぶ側がもう一度呼べるようにする。待機を終えたときは、画面の末尾と直近の会話も返す。返答を読むために、続けて `read_session` を呼ばなくても済むようにするためである。
+
+          ## 完了条件
+          - [ ] 作業が終わったセッションを指定すると、すぐに attention と返答の内容を返す
+          - [ ] 作業中のセッションを指定すると、終わるまで待ってから返す。タイムアウトしたときは、まだ作業中であることと、もう一度呼べばよいことを返す
+          - [ ] 待っている間も、ほかの MCP の要求(OAuth を含む)の処理が停止しない
+          - [ ] 休眠中・存在しないセッションを指定すると、待たずにその旨を返す
+
+tasks:
+  - key: liveid
+    issue: 176
+    labels: [kind::bug]
+    title: 別のセッションの会話の id を live_id として記録せず、同じ会話を 2 つの pane で再開しないようにする
+    body: |
+      ## やること
+      2026-12-03 に、ゴンボックのセッション(`tower_0063938a`)の登録情報に、jbdrawer のセッション(`tower_3a69ba91`)の id が `live_id` として記録されていた。14:40 にゴンボックの pane を再起動したとき、Tower はこの値に基づいて jbdrawer の会話を `--resume` した。その結果、2 つの Claude が同じ transcript に書き込み、ゴンボックの pane から 50 行が jbdrawer の会話に混入した。手作業で `live_id` を戻し、ゴンボック本来の会話を再開して復旧した。
+
+      誤った `live_id` が記録された経路は特定できていない。候補は 2 つある。
+      - `build_live_id_map` は、pane の tty を持つ Claude のプロセスのうち、最初に見つかった 1 つをその pane の会話とみなす。pane の中から起動された別の Claude を対象にする可能性がある。
+      - pane のシェルに、別のセッションの `CLAUDE_CODE_SESSION_ID` などの環境変数が残っていた可能性がある(#169 で削除するようにした変数)。
+
+      次の 4 つを導入し、同じ障害を防ぐ。あわせて、原因を特定するための記録を残す。
+      1. 別の登録済みセッションの id は、`live_id` として記録しない。`/clear` で生成される id は必ず新しく、別のセッションの id になることはない。拒否したときはログに残す。
+      2. 再起動・復元の前に、resume しようとしている id を別の pane で実行されていないかを確かめる。動かしていれば中止する。
+      3. 一覧で 2 つの行が同じ会話を指していたら、両方に印を付ける。
+      4. `live_id` を書き換えるときは、変わる前後の id、プロセスの PID、tty をログに残す。
+
+      ## 完了条件
+      - [ ] 別の登録済みセッションの id を `live_id` に記録しようとすると拒否され、ログに残る(テストで検証されている)
+      - [ ] 別の pane で実行中の会話を resume しようとすると中止され、理由が表示される
+      - [ ] 同じ会話を指す 2 つの行に、一覧で印が付く
+      - [ ] `live_id` が変わるたびに、変わる前後の id・PID・tty がログに残る

@@ -62,10 +62,19 @@ INSTRUCTIONS = """\
 Tower manages the user's Claude Code sessions on their machine.
 Each session has an id like tower_<uuid>, a state, and usually a name.
 
-- list_sessions shows every session. state "busy" means working; "active"
-  means running and idle; "dormant" means stopped (needs restoring).
-  waiting tells what a running session waits on: "input" (its turn ended),
-  "permission" or "question" (a prompt is on its screen).
+- list_sessions shows every session. Read "attention" to tell whether a
+  session needs the user; do not work it out from state or waiting:
+    working         Claude is in the middle of a turn
+    background      its turn ended but a background shell or agent is still
+                    running; Claude usually resumes by itself when it ends
+    needs_reply     its turn ended and nothing is running: waiting for the
+                    next instruction
+    needs_approval  a permission prompt or a multiple-choice question is on
+                    its screen
+    dormant         not running (restore_sessions brings it back)
+    broken          its directory or transcript is gone
+  Only needs_reply and needs_approval need the user. A session that is
+  "busy" or shows a spinner can still be background, which does not.
 - find_sessions narrows by words in the name, first prompt or directory.
   When the user names a session loosely, find it first; if several match,
   read the names back and let the user choose.
@@ -132,7 +141,9 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
         "name": s.get("name") or s.get("title") or "",
         "first_prompt": s.get("title", ""),
         "state": s["state"],
-        "waiting": s.get("wait", ""),
+        "attention": s.get("attention", ""),
+        "background_shells": int(s.get("shells") or 0),
+        "background_agents": int(s.get("agents") or 0),
         "dir": s.get("dir", ""),
         "last_activity": _ago(int(s.get("last_activity") or 0)),
     }
@@ -207,6 +218,11 @@ def _typeable(text: str) -> str:
 def list_sessions(state: str | None = None) -> list[dict[str, Any]]:
     """Every Tower session, most recently active first.
 
+    attention says whether a session needs the user. Only needs_reply (its turn
+    ended, nothing running) and needs_approval (a permission prompt or question is
+    on screen) do. working (mid-turn) and background (turn ended, a background
+    shell or agent still running) do not; dormant (stopped) and broken (directory
+    or transcript gone) are not running.
     state: keep only one state: busy, active, dormant, starting, external, dead or lost.
     """
     rows = _sessions(state)

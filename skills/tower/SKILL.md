@@ -89,23 +89,34 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 ## 他のセッションを調べる・伝える
 
 1. `$TOWER list --json` で全セッションを得る。1 要素が 1 セッションで、
-   `id`・`state`・`wait`・`name`・`title`・`dir`・`transcript`・`last_activity` を持つ。
-   - `state` が `busy` なら作業中である。`active` なら起動していて、作業していない。
-   - `wait` は起動中のセッションが何を待っているかを示す。`input` は次の指示、
-     `permission` は許可の確認、`question` は選択肢への回答である。
+   `id`・`state`・`attention`・`name`・`title`・`dir`・`transcript`・`last_activity` などを持つ。
+   1 つのセッションだけを知りたいときは `--id <id>` を付ける。全体よりはるかに速い。
+   - 利用者の対応が要るかは `attention` で判断する。`state` や `wait` から推測しない。
+
+     | attention | 意味 |
+     |---|---|
+     | `working` | Claude が作業中である |
+     | `background` | 作業は終わったが、バックグラウンドのシェルかエージェントが実行中である。終われば Claude が自分で再開することが多い |
+     | `needs_reply` | 作業が終わり、何も実行されていない。次の指示を待っている |
+     | `needs_approval` | 許可の確認か選択肢が画面に表示されている |
+     | `dormant` | 休眠中である |
+     | `broken` | ディレクトリか transcript が存在しない |
+
+   - 利用者の対応が要るのは `needs_reply` と `needs_approval` だけである。`state` が `busy` でも
+     `background` のことがあり、その場合は対応が要らない。
    - `last_activity` は transcript が最後に書かれた時刻(epoch 秒)である。
 2. 利用者が名前や話題で指定したセッションは、`name`・`title`・`dir` から探す。
-   候補が複数あれば、名前を並べて選んでもらう。
+   候補が複数あれば、名前を示し、利用者に選択を求める。
 3. 画面の末尾は `$TOWER capture <id> [--lines N]` で読む。起動中のセッションにしか使えない。
    経緯まで知りたいときは `transcript` のパスを Read で読む。
 4. 伝えるときは `$TOWER send <id> --text-file -` に本文を stdin で渡す。
    `/<skill> ...` で始めればスキルを使わせられる。
    - 作業中のセッションにも送れる。Claude は受け取った文を、今の作業が終わってから読む。
    - 休眠中のセッションには送れない(exit 1)。先に `$TOWER restore <id>` で復元する。
-   - 許可の確認や選択肢が画面に出ているセッションには送れない(exit 1)。送った文が
+   - 許可の確認や選択肢が画面に表示されているセッションには送れない(exit 1)。送った文が
      その回答になるためである。回答を送ることが目的のときだけ `--force` を付ける。
-   - 文を入力してから Enter を押すまでに許可の確認が出たときは、Enter を押さずに exit 1 で終わる。
-     文は入力欄に残っているので、`capture` で画面を確かめてから次の手を決める。
+   - 文を入力してから Enter を押すまでに許可の確認が表示されたときは、`send` は Enter を押さずに exit 1 で終了する。
+     文は入力欄に残っているため、`capture` で画面を確かめてから次の操作を決める。
 5. 送り先のセッションの応答は、少し待ってから `capture` で読む。
 
 ## コマンドは 1 回に 1 つ
