@@ -1,0 +1,25 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-scrub-claude-env.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: scrub-claude-env
+    issue: 165
+    title: セッション用 tmux サーバーに、起動元の Claude セッションの環境変数を引き継がない
+    labels: [kind::bug]
+    body: |
+      ## やること
+      セッション用 tmux サーバー(`claude-tower-sessions`)を Claude Code のセッションの中から起動すると、そのセッションの環境変数がサーバーのグローバル環境に残る。対象は `CLAUDECODE`・`CLAUDE_CODE_ENTRYPOINT=sdk-cli`・`CLAUDE_CODE_CHILD_SESSION=1`・終了したセッションの `CLAUDE_CODE_SESSION_ID` などである。以後 tower が起動するすべての claude がこの変数を受け継ぐ。その claude は自分を「SDK から起動された子セッション」と判定し、Artifact ツールを提供しない。
+
+      2026-12-02 18:18 に、`~/assets-pipeline` のセッションの中からサーバーが起動された。それ以降、tower から起動・再開したセッションでは、Artifact がすべて「switched off in this session」で失敗した(起動経路 `sdk-cli`)。tower を通さない `cli` のセッションでは成功し続けた。Claude Code の版の違いは原因ではなかった。判定の分岐は 2.1.332 にもある。
+
+      サーバーを起動するときに、Claude のセッションに固有の変数を除外する。すでにそれらの変数を持つサーバーからは、セッションを作るときに消す。
+
+      ## 完了条件
+      - [ ] `CLAUDECODE` と `CLAUDE_CODE_*` を持つ環境から tower がセッション用サーバーを起動しても、サーバーのグローバル環境にそれらの変数が入らない
+      - [ ] それらの変数がグローバル環境にあるサーバーで tower がセッションを作ると、作る前に変数が消え、新しいペインに渡らない
+      - [ ] `CLAUDE_TOWER_*` はこれまでどおり渡る
+      - [ ] bats が baseline と同じ結果になる

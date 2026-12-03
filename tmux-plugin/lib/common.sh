@@ -279,8 +279,78 @@ nav_tmux() {
 
 # Execute tmux command on SESSION server (for Claude Code sessions)
 # This isolates all Claude sessions from the user's default tmux server
+#
+# The tmux call that finds no server starts one, and that server keeps the
+# caller's environment as its global environment for every pane it ever
+# makes. Called from inside a Claude Code session, that environment says
+# "SDK child session" (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT=sdk-cli, ...), and
+# every claude Tower started afterwards withheld the Artifact tool (#165).
+# So Claude's own session variables never reach the tmux process.
 session_tmux() {
-    TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
+    local -a leaked=("${!CLAUDE_CODE_@}")
+    local v
+    for v in CLAUDECODE CLAUDE_PID CLAUDE_EFFORT; do
+        [[ -n "${!v+x}" ]] && leaked+=("$v")
+    done
+    if [[ -n "${CLAUDECODE+x}" ]]; then
+        for v in "${_CLAUDE_BASH_TOOL_VARS[@]}"; do
+            [[ -n "${!v+x}" ]] && leaked+=("$v")
+        done
+    fi
+    if ((${#leaked[@]} == 0)); then
+        TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
+        return
+    fi
+    # No exec: bash execs the last command of a subshell by itself, and an
+    # explicit exec would skip a tmux() function a test defines.
+    (
+        unset "${leaked[@]}"
+        TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
+    )
+}
+
+# Is $1 a variable Claude Code sets for the session it runs in? These describe
+# that one session (its id, entrypoint, socket) and are wrong in any other.
+# CLAUDE_TOWER_* and the user's own settings (CLAUDE_CONFIG_DIR, ANTHROPIC_*)
+# are not among them. Keep in step with the list in session_tmux.
+_is_claude_session_var() {
+    case "$1" in
+        CLAUDECODE | CLAUDE_CODE_* | CLAUDE_PID | CLAUDE_EFFORT) return 0 ;;
+    esac
+    return 1
+}
+
+# Variables Claude Code's Bash tool sets for the commands it runs. Under these
+# names a user may have values of their own (GIT_EDITOR above all), so they
+# are dropped only where CLAUDECODE shows they came from Claude. Left in a
+# pane, GIT_EDITOR=true makes `git commit` skip the editor.
+_CLAUDE_BASH_TOOL_VARS=(AI_AGENT GIT_EDITOR COREPACK_ENABLE_AUTO_PIN NoDefaultCurrentDirectoryInExePath)
+
+_is_claude_bash_tool_var() {
+    local v
+    for v in "${_CLAUDE_BASH_TOOL_VARS[@]}"; do
+        [[ "$1" == "$v" ]] && return 0
+    done
+    return 1
+}
+
+# A server started before #165 was fixed may still hold Claude's variables in
+# its global environment; remove them so the next pane starts clean.
+_scrub_session_server_env() {
+    local line name from_claude=""
+    local -a names=()
+    while IFS= read -r line; do
+        [[ "$line" == -* ]] && continue
+        names+=("${line%%=*}")
+        [[ "${line%%=*}" == CLAUDECODE ]] && from_claude=1
+    done < <(session_tmux show-environment -g 2>/dev/null)
+    for name in "${names[@]}"; do
+        if _is_claude_session_var "$name" ||
+            { [[ -n "$from_claude" ]] && _is_claude_bash_tool_var "$name"; }; then
+            session_tmux set-environment -g -u "$name" 2>/dev/null || true
+        fi
+    done
+    return 0
 }
 
 # Get currently selected session from state file
@@ -1781,6 +1851,8 @@ start_claude_session() {
         handle_error "Cannot find ${TOWER_PROGRAM%% *} on PATH or in ~/.local/bin (set CLAUDE_TOWER_PROGRAM to its full path)"
         return 1
     fi
+
+    _scrub_session_server_env
 
     if ! session_tmux new-session -d -s "$session_id" -c "$working_dir" -e "PATH=$(_pane_path)"; then
         handle_error "Failed to create tmux session"
