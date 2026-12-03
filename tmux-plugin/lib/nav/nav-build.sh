@@ -34,6 +34,12 @@ _session_label() {
     fi
     label=$(get_session_title "$claude_id" 2>/dev/null) || label=""
     [[ -z "$label" ]] && label="${claude_id:0:7}"
+    # Two panes on one conversation (#176): say so on both rows, ahead of
+    # the name so truncation cannot hide it. ASCII: tmux and
+    # str_display_width agree on its width.
+    if is_conversation_shared "$session_id"; then
+        name="[dup] ${name:-$label}"
+    fi
 
     # Budget: content width minus the indent (2), the state icon and its
     # space (2), the selected row's trailing space (1) and the badge column

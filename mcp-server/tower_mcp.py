@@ -73,6 +73,8 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
                     its screen
     dormant         not running (restore_sessions brings it back)
     broken          its directory or transcript is gone
+  A session with shares_conversation_with runs the same conversation as
+  another session: tell the user, since both write one transcript.
   Only needs_reply and needs_approval need the user. A session that is
   "busy" or shows a spinner can still be background, which does not.
 - find_sessions narrows by words in the name, first prompt or directory.
@@ -157,6 +159,9 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
         "background_agents": int(s.get("agents") or 0),
         "dir": s.get("dir", ""),
         "last_activity": _ago(int(s.get("last_activity") or 0)),
+        # Another running session on the same conversation (#176): both write
+        # one transcript, which the user needs to hear about.
+        **({"shares_conversation_with": s["shares_conversation_with"]} if s.get("shares_conversation_with") else {}),
     }
 
 

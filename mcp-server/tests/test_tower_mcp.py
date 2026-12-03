@@ -74,6 +74,12 @@ def test_list_sessions_most_recent_first_with_readable_age(fake_tower):
     assert rows[2]["name"] == "音ライブラリ"
 
 
+def test_summary_names_a_session_sharing_the_conversation_only_when_there_is_one():
+    row = {"id": "tower_x", "state": "active", "shares_conversation_with": "tower_y"}
+    assert tower_mcp._summary(row)["shares_conversation_with"] == "tower_y"
+    assert "shares_conversation_with" not in tower_mcp._summary({"id": "tower_x", "state": "active"})
+
+
 def test_list_sessions_passes_state_to_the_cli(fake_tower):
     tower_mcp.list_sessions("dormant")
     assert "list --json --state dormant" in fake_tower.log.read_text()

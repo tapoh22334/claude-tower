@@ -1021,10 +1021,48 @@ record_live_id() {
     local current
     current=$(grep -m1 '^live_id=' "$metadata_file" 2>/dev/null | cut -d= -f2-) || current=""
     [[ "$current" == "$live_id" ]] && return 0
+    # Another registered session's conversation is never this one's (#176):
+    # recorded, the next restore here would resume it a second time, and two
+    # claude processes would write one transcript.
+    # Refused once in this process: the Navigator rebuilds every few
+    # seconds, and a refusal stands until the pane changes conversation.
+    # A string, not an associative array: this file is also sourced inside
+    # functions (tests), where declare -A would make it local.
+    [[ $'\n'"$_LIVE_ID_REFUSED" == *$'\n'"$session_id"$'\t'"$live_id"$'\n'* ]] && return 0
+    local owner
+    owner=$(_live_id_owner "$live_id" "$session_id")
+    if [[ -n "$owner" ]]; then
+        _LIVE_ID_REFUSED+="$session_id"$'\t'"$live_id"$'\n'
+        _log_to_file "WARN" "live_id not recorded: $session_id pane runs $live_id, which is $owner's conversation (${3:-})"
+        return 0
+    fi
+    _log_to_file "INFO" "live_id $session_id: ${current:-${session_id#tower_}} -> $live_id (${3:-})"
     local tmp="${metadata_file}.$$"
     { grep -v '^live_id=' "$metadata_file"; echo "live_id=${live_id}"; } >"$tmp" 2>/dev/null &&
         mv -f "$tmp" "$metadata_file"
     rm -f "$tmp" 2>/dev/null
+    return 0
+}
+
+# The registered session, other than $2, whose conversation $1 is: the one
+# launched with that id, or the one whose live_id it is. Empty when none.
+# One grep over the registry, not one per file.
+_LIVE_ID_REFUSED=""
+_live_id_owner() {
+    local live_id="$1" self="$2" hits f
+    if [[ "tower_$live_id" != "$self" && -f "${TOWER_METADATA_DIR}/tower_${live_id}.meta" ]]; then
+        printf '%s\n' "tower_$live_id"
+        return 0
+    fi
+    hits=$(grep -lxF "live_id=$live_id" "$TOWER_METADATA_DIR"/tower_*.meta 2>/dev/null) || hits=""
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        f="${f##*/}"
+        f="${f%.meta}"
+        [[ "$f" == "$self" ]] && continue
+        printf '%s\n' "$f"
+        return 0
+    done <<<"$hits"
     return 0
 }
 
@@ -1852,6 +1890,19 @@ start_claude_session() {
         return 1
     fi
 
+    # Refuse to resume a conversation a claude process already runs (#176):
+    # both would append to one transcript and the two sessions would merge.
+    local resume_id="" running_pid=""
+    if [[ "$mode" == "resume" ]]; then
+        resume_id=$(live_claude_id "$session_id")
+        running_pid=$(conversation_running_pid "$resume_id")
+        if [[ -n "$running_pid" ]]; then
+            _log_to_file "WARN" "resume refused: $session_id would resume $resume_id, already running as pid $running_pid"
+            handle_error "Conversation ${resume_id:0:8} is already running (pid $running_pid); resuming it here would merge two sessions"
+            return 1
+        fi
+    fi
+
     _scrub_session_server_env
 
     if ! session_tmux new-session -d -s "$session_id" -c "$working_dir" -e "PATH=$(_pane_path)"; then
@@ -1866,7 +1917,7 @@ start_claude_session() {
     if [[ "$mode" == "resume" ]]; then
         # Resume the session the user was last in there, which after a
         # /clear is not the one this row was launched with.
-        claude_cmd="$program --resume $(live_claude_id "$session_id")"
+        claude_cmd="$program --resume $resume_id"
     elif [[ "$mode" == "copy" ]]; then
         # --session-id with --resume is refused unless --fork-session is
         # also given; the three together name the copy's id up front, which

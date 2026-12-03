@@ -220,7 +220,7 @@ teardown() {
 @test "list --json: every session carries attention, shells and agents" {
     run --separate-stderr "$TOWER" list --json
     [ "$status" -eq 0 ]
-    [ "$(jq '[.[] | has("attention") and has("shells") and has("agents")] | all' <<<"$output")" = true ]
+    [ "$(jq '[.[] | has("attention") and has("shells") and has("agents") and has("shares_conversation_with")] | all' <<<"$output")" = true ]
     [ "$(jq -r --arg id "tower_$A" '.[] | select(.id == $id) | .attention' <<<"$output")" = dormant ]
     [ "$(jq -r --arg id "tower_$B" '.[] | select(.id == $id) | .attention' <<<"$output")" = needs_reply ]
 }
