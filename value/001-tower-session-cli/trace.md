@@ -18,8 +18,8 @@
 | REQ-001-005 | State-driven | VH-001 / E-003 / UF-001-001 | UF-001-001 | 1 | 既存 lib/nav/nav-build.sh `_session_labe… | 通過 |
 | REQ-001-006 | Event-driven | VH-002 / UF-001-003 / E-005 | UF-001-003 | 1 | lib/session-open.sh `open_session_in_d… | 通過 |
 | REQ-001-007 | Event-driven | VH-002 / UF-001-003 / E-006 | UF-001-003 | 1 | lib/session-open.sh `prompt_to_file`, … | 通過 |
-| REQ-001-008 | Event-driven | VH-002 / UF-001-003 / E-005 | UF-001-003 | 1 | lib/session-open.sh(`set_nav_selected`… | 通過 |
-| REQ-001-009 | State-driven | E-007 / UF-001-003 | UF-001-003 | 1 | lib/session-open.sh(`nav_redirect_view… | 通過 |
+| REQ-001-008 | Event-driven | VH-002 / UF-001-003 / E-005 | UF-001-003 | 1 | lib/session-open.sh(選択を変更しない、#160) | 通過 |
+| REQ-001-009 | State-driven | E-007 / UF-001-003 | UF-001-003 | 1 | lib/session-open.sh(view を変更しない、#160) | 通過 |
 | REQ-001-010 | Ubiquitous | orient.md 非スコープ / UF-001-003 | UF-001-003 | 1 | lib/session-open.sh(元セッションに触れる呼び出しが無い)… | 通過 |
 | REQ-001-011 | Event-driven | VH-003 / UF-001-004 / E-008 | UF-001-004 | 1 | scripts/project-new.sh tests/test_proj… | 通過 |
 | REQ-001-012 | Event-driven | VH-003 / UF-001-004 | UF-001-004 | 1 | scripts/project-new.sh(`--prompt` / `-… | 通過 |
@@ -35,7 +35,7 @@
 | REQ-001-025 | Unwanted | E-011 / UF-001-006 | UF-001-006 | 1 | scripts/project-new.sh(`-e` 検査 → exit … | 通過 |
 | REQ-001-026 | Unwanted | E-011 | UF-001-006 | 1 | scripts/project-new.sh(名前検証 → exit 2) … | 通過 |
 | REQ-001-027 | Unwanted | E-011 | UF-001-006 | 1 | scripts/project-new.sh(`git init` 失敗 →… | 通過 |
-| REQ-001-028 | Unwanted | E-007 / UF-001-003 | UF-001-003 | 1 | lib/session-open.sh(`nav_tmux has-sess… | 通過 |
+| REQ-001-028 | Unwanted | E-007 / UF-001-003 | UF-001-003 | 1 | lib/session-open.sh(Navigator を参照しない、#160) | 通過 |
 | REQ-001-029 | Unwanted | E-006 / E-011(レビュー指摘: 空の位置引数と MAX_ARG_STRLEN 超過) | UF-001-006 | 1 | lib/session-open.sh `prompt_to_file`(空… | 通過 |
 
 ## 穴

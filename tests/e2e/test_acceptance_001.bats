@@ -70,8 +70,9 @@ _inside() {
 
 @test "別プロジェクトで新セッションを開始し要約を最初のプロンプトとして渡す" {
     _inside "$H"
-    local before summary
+    local before summary sel_before="$H"
     before=$(cat "$TOWER_METADATA_DIR/$H.meta")
+    echo "$sel_before" >"$TOWER_NAV_SELECTED_FILE"
     summary=$'目的: foo の API 設計\n決めたこと: REST\n次にやること: スキーマ案\n参照: docs/api.md'
     run --separate-stderr bash -c "printf '%s\n' \"\$1\" | env TMUX='$IN_SOCK,1,0' TMUX_PANE='$IN_PANE' '$T' open '$FOO' --prompt-file -" _ "$summary"
     [ "$status" -eq 0 ]
@@ -84,12 +85,12 @@ _inside() {
     local screen
     screen=$(screen_once_shown "$id" "$id.prompt")
     [[ "$screen" == *"$id.prompt"* ]]
-    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "$id" ]
+    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "$sel_before" ]
     session_tmux has-session -t "$H"
     [ "$(cat "$TOWER_METADATA_DIR/$H.meta")" = "$before" ]
 }
 
-@test "Navigator が動作していれば open 後に view が新セッションに切り替わる" {
+@test "Navigator が動作していても open は view を切り替えない" {
     _inside "$H"
     # A Navigator whose view pane is a nested client attached to tower_H.
     TMUX= nav_tmux new-session -d -s "$TOWER_NAV_SESSION" -x 120 -y 30 "sleep 60"
@@ -100,16 +101,18 @@ _inside() {
 
     run --separate-stderr env -u TMUX -u TMUX_PANE "$T" open "$FOO"
     [ "$status" -eq 0 ]
-    local id="$output" m=30
-    until session_tmux list-clients -F '#{client_session}' 2>/dev/null | grep -qx "$id" || ((m-- == 0)); do sleep 0.1; done
-    session_tmux list-clients -F '#{client_session}' | grep -qx "$id"
+    local id="$output" clients
+    # Give a wrongful switch time to land before checking it did not.
+    sleep 1
+    clients=$(session_tmux list-clients -F '#{client_session}')
+    [[ "$clients" == "$H" ]]
+    [[ "$clients" != *"$id"* ]]
 }
 
 @test "Navigator が動作していなくても open は成功する" {
     nav_tmux kill-server 2>/dev/null || true
     run --separate-stderr env -u TMUX -u TMUX_PANE "$T" open "$FOO"
     [ "$status" -eq 0 ]
-    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "$output" ]
 }
 
 @test "存在しないディレクトリへの open は失敗しセッションを作らない" {

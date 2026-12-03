@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # `tower open` (value/001-tower-session-cli, UC2): a new session in a
 # directory, the initial prompt handed over through a file, the Navigator
-# selection moved, the caller's session untouched.
+# selection left where it was, the caller's session untouched.
 
 load 'test_helper'
 
@@ -57,11 +57,11 @@ _sessions() { session_tmux list-sessions -F '#{session_name}' 2>/dev/null | grep
     [ "$(cat "$TOWER_METADATA_DIR/$output.prompt")" = "from file" ]
 }
 
-@test "open: moves the Navigator selection to the new session" {
+@test "open: leaves the Navigator selection where it was (#160)" {
     echo "tower_old" >"$TOWER_NAV_SELECTED_FILE"
     run --separate-stderr env -u TMUX -u TMUX_PANE "$T" open "$PROJ"
     [ "$status" -eq 0 ]
-    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "$output" ]
+    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "tower_old" ]
 }
 
 @test "open: succeeds when no Navigator server is running" {

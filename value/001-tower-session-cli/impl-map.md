@@ -12,8 +12,8 @@ engine: native(superpowers TDD。spec-kit は使っていない: vf-construct �
 | REQ-001-005 | 既存 lib/nav/nav-build.sh `_session_label`(META_SESSION_NAME を読む) | e2e(`_session_label` が新名を返す) |
 | REQ-001-006 | lib/session-open.sh `open_session_in_dir`, scripts/session-open.sh | test_tower_open.bats, e2e |
 | REQ-001-007 | lib/session-open.sh `prompt_to_file`, lib/common.sh `start_claude_session` 第 4 引数 | test_session_cli_lib.bats, test_tower_open.bats, e2e |
-| REQ-001-008 | lib/session-open.sh(`set_nav_selected`) | test_tower_open.bats, e2e |
-| REQ-001-009 | lib/session-open.sh(`nav_redirect_view` when Navigator runs) | e2e「view が新セッションに切り替わる」 |
+| REQ-001-008 | lib/session-open.sh(選択を変更しない) | test_tower_open.bats, e2e |
+| REQ-001-009 | lib/session-open.sh(view pane を変更しない) | e2e「open は view を切り替えない」 |
 | REQ-001-010 | lib/session-open.sh(元セッションに触れる呼び出しが無い) | test_tower_open.bats「leaves the calling session alone」, e2e |
 | REQ-001-011 | scripts/project-new.sh | tests/test_project_new.bats, e2e |
 | REQ-001-012 | scripts/project-new.sh(`--prompt` / `--prompt-file` → `prompt_to_file`) | test_project_new.bats, e2e |
@@ -30,4 +30,4 @@ engine: native(superpowers TDD。spec-kit は使っていない: vf-construct �
 | REQ-001-026 | scripts/project-new.sh(名前検証 → exit 2) | test_project_new.bats, e2e |
 | REQ-001-027 | scripts/project-new.sh(`git init` 失敗 → exit 1、ディレクトリ残置) | test_project_new.bats, e2e |
 | REQ-001-029 | lib/session-open.sh `prompt_to_file`(空・上限検査) | test_tower_open.bats, e2e |
-| REQ-001-028 | lib/session-open.sh(`nav_tmux has-session` ガード) | test_tower_open.bats, e2e |
+| REQ-001-028 | lib/session-open.sh(Navigator を参照しない) | test_tower_open.bats, e2e |

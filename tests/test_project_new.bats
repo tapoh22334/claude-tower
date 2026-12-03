@@ -31,6 +31,13 @@ _sessions() { session_tmux list-sessions -F '#{session_name}' 2>/dev/null | grep
     [ "$META_LAUNCH_DIR" = "$(cd "$TOWER_PROJECTS_DIR/bar" && pwd -P)" ]
 }
 
+@test "project new: leaves the Navigator selection where it was (#160)" {
+    echo "tower_old" >"$TOWER_NAV_SELECTED_FILE"
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project new bar
+    [ "$status" -eq 0 ]
+    [ "$(cat "$TOWER_NAV_SELECTED_FILE")" = "tower_old" ]
+}
+
 @test "project new: --in picks another parent" {
     mkdir -p "$BATS_TEST_TMPDIR/elsewhere"
     run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project new baz --in "$BATS_TEST_TMPDIR/elsewhere"

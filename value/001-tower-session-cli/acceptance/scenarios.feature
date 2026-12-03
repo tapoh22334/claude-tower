@@ -49,21 +49,20 @@
     かつ 新セッションの metadata の launch_dir は foo である
     かつ 保存されたプロンプトファイルの内容は流した要約と一致する
     かつ 新セッションの pane に打たれた起動コマンドはそのプロンプトファイルを参照している
-    かつ Navigator の selected は新セッションを指す
+    かつ Navigator の selected は実行前のままである
     かつ tower_H は動作したままで metadata も変わっていない
 
   @UF-001-003 @REQ-001-009 @important
-  シナリオ: Navigator が動作していれば open 後に view が新セッションに切り替わる
+  シナリオ: Navigator が動作していても open は view を切り替えない
     前提 Navigator セッションが動作し、view pane が tower_H に付いている
     もし tower open foo を実行する
-    ならば view pane の client は新セッションに付いている
+    ならば view pane の client は tower_H に接続されたままである
 
   @UF-001-003 @REQ-001-028 @core
   シナリオ: Navigator が動作していなくても open は成功する
     前提 Navigator サーバが動作していない
     もし tower open foo を実行する
     ならば 終了コードは 0 である
-    かつ Navigator の selected は新セッションを指す
 
   @UF-001-003 @REQ-001-023 @core
   シナリオ: 存在しないディレクトリへの open は失敗しセッションを作らない

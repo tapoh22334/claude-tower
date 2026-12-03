@@ -1,0 +1,20 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-open-in-background.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: open-in-background
+    issue: 160
+    title: tower open で作ったセッションをバックグラウンドで起動し、Navigator の右ペインを切り替えないようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      `tower open` と `tower project new` は、新しいセッションを起動すると Navigator の選択をそのセッションへ移し、右側の view pane も切り替える(REQ-001-008・REQ-001-009)。tower スキルから呼び出すと、利用者が右ペインで操作していたセッションが Claude の起動画面に置き換わり、起動が終わるまで操作できない。新しいセッションはバックグラウンドで起動し、選択と view pane は呼び出し前のままにする。新しいセッションは一覧の新規マークで見つけられる。
+
+      ## 完了条件
+      - [ ] `tower open` と `tower project new` の実行後も、Navigator の選択と view pane に表示されるセッションが実行前と同じである
+      - [ ] 新しいセッションは起動し、一覧に新規マーク付きで表示される
+      - [ ] 要求文書(value/001-tower-session-cli)の REQ-001-008・REQ-001-009 を新しい動作に合わせて改める

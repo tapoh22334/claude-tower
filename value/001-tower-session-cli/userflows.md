@@ -46,9 +46,9 @@ UF-001-003: home で出たアイデアを特定プロジェクトの新セッシ
     1. 要約をファイル(またはパイプ)に用意する
     2. `tower open ~/working/foo --prompt-file -` に要約を流し込む
     3. 標準出力に新セッション `tower_B` が出る
-    4. Navigator の選択が `tower_B` に移り、view pane に `tower_B` が映る
+    4. `tower_B` はバックグラウンドで起動する。Navigator の選択と view pane は変わらない。一覧に `tower_B` が新規マーク付きで表示される
     5. `tower_B` の claude は要約を最初のプロンプトとして受け取って動き出す
-  完了     : `tower_B` が `~/working/foo` で動作し、Navigator の選択がそこにあり、`tower_H` は変わらず残っている
+  完了     : `tower_B` が `~/working/foo` で動作する。Navigator の一覧に表示され、`tower_H` は変わらず残っている
   得る価値 : 要約の貼り直しがゼロになり、文脈が落ちない
   関連要求 : REQ-001-006, REQ-001-007, REQ-001-008, REQ-001-009, REQ-001-010, REQ-001-013, REQ-001-028
   検証区分 : 機械判定可

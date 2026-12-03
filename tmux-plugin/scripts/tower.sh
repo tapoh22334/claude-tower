@@ -47,7 +47,7 @@ Commands:
     NAME          New name (omit the session inside a Tower pane)
     --session ID  Target session (required outside a Tower pane)
     --clear       Remove the name, back to the first-prompt title
-  open          Start a new session in a directory and show it in Navigator
+  open          Start a new session in a directory (in the background)
     DIR           Project directory
     --prompt TEXT        First prompt for the new session
     --prompt-file PATH   First prompt from a file (- = stdin)
