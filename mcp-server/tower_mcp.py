@@ -472,6 +472,42 @@ class AllowGitHubIds(Middleware):
         return await call_next(context)
 
 
+def _claude_only_github_provider(**kwargs):
+    """GitHubProvider that registers and authorizes claude.ai's redirect URIs only (#180).
+
+    allowed_client_redirect_uris is not enough in fastmcp 2.14: /register
+    stores any redirect_uris, and /authorize falls back to accepting any URI
+    the client registered itself. A client registered with an attacker's URI
+    could then take the owner's token with one consent click.
+    """
+    from fastmcp.server.auth.providers.github import GitHubProvider
+    from mcp.server.auth.provider import RegistrationError
+
+    allowed = {str(u) for u in CLAUDE_REDIRECT_URIS}
+
+    def _only_claude(uris) -> bool:
+        return bool(uris) and all(str(u) in allowed for u in uris)
+
+    class ClaudeOnlyGitHubProvider(GitHubProvider):
+        async def register_client(self, client_info):
+            if not _only_claude(client_info.redirect_uris):
+                raise RegistrationError(
+                    error="invalid_redirect_uri",
+                    error_description="Only claude.ai redirect URIs may register",
+                )
+            await super().register_client(client_info)
+
+        async def get_client(self, client_id):
+            # A client stored before this check is unknown here, so the
+            # redirect URIs it registered for itself cannot authorize.
+            client = await super().get_client(client_id)
+            if client is None or not _only_claude(client.redirect_uris):
+                return None
+            return client
+
+    return ClaudeOnlyGitHubProvider(allowed_client_redirect_uris=CLAUDE_REDIRECT_URIS, **kwargs)
+
+
 def _off_loop(fn):
     """The tool as a coroutine that runs fn in a worker thread.
 
@@ -491,13 +527,10 @@ def build(no_auth: bool = False) -> FastMCP:
     auth = None
     middleware: list[Middleware] = []
     if not no_auth:
-        from fastmcp.server.auth.providers.github import GitHubProvider
-
-        auth = GitHubProvider(
+        auth = _claude_only_github_provider(
             client_id=os.environ["GITHUB_CLIENT_ID"],
             client_secret=os.environ["GITHUB_CLIENT_SECRET"],
             base_url=os.environ["TOWER_MCP_BASE_URL"].rstrip("/"),
-            allowed_client_redirect_uris=CLAUDE_REDIRECT_URIS,
             required_scopes=["read:user"],
         )
         allowed = os.environ.get("TOWER_MCP_ALLOWED_GITHUB_IDS", OWNER_GITHUB_ID)
