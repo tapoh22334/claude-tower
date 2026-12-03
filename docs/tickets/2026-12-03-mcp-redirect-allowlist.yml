@@ -1,0 +1,20 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-mcp-redirect-allowlist.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: mcp-redirect-allowlist
+    issue: 180
+    title: MCP サーバーが claude.ai 以外のリダイレクト URI に認可コードを渡さないようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      MCP サーバーは、認可コードを claude.ai のリダイレクト URI にだけ渡す意図で `allowed_client_redirect_uris` を指定している。しかし fastmcp 2.14.7 は、動的クライアント登録(DCR)で送られた任意の `redirect_uris` を保存する。許可リストに合わない URI は、登録済みの URI と照合し、一致すれば受け付ける。そのため、攻撃者が自分の URI でクライアントを登録し、所有者に同意画面で承認させると、所有者の GitHub ID を持つトークンを得られる。そのトークンは ID の許可リストの検査を通過し、`send_to_session` でホストのコマンドを実行できる。登録と認可の両方で、claude.ai 以外のリダイレクト URI を拒否する。
+
+      ## 完了条件
+      - [ ] claude.ai 以外のリダイレクト URI を含む DCR の登録が拒否される
+      - [ ] 許可リストにないリダイレクト URI での `/authorize` が拒否される
+      - [ ] claude.ai のリダイレクト URI での登録と認可は従来どおり受け付けられる

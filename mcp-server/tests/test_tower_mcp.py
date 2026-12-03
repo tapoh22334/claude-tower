@@ -331,3 +331,86 @@ def test_wait_asks_the_cli_for_one_session_by_id(fake_tower, monkeypatch):
 def test_wait_is_a_registered_tool():
     assert tower_mcp.wait_for_session in tower_mcp.TOOLS
     assert "wait_for_session" in tower_mcp.INSTRUCTIONS
+
+
+# --- redirect URIs (#180) ---------------------------------------------------
+# fastmcp stores whatever redirect_uris a DCR client sends and, at /authorize,
+# accepts any URI the client registered itself, so allowed_client_redirect_uris
+# alone does not keep a token from going to an attacker's site.
+
+EVIL = "https://attacker.example/cb"
+
+
+@pytest.fixture
+def oauth_app(monkeypatch, tmp_path):
+    import fastmcp
+
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "id")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("TOWER_MCP_BASE_URL", "https://tower.example")
+    monkeypatch.setattr(fastmcp.settings, "home", tmp_path)
+    return tower_mcp.build()
+
+
+async def _register(server, redirect_uris):
+    import httpx
+
+    app = server.http_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://tower.example") as http:
+            return await http.post(
+                "/register",
+                json={"redirect_uris": redirect_uris, "token_endpoint_auth_method": "none", "client_name": "Claude"},
+            )
+
+
+async def _authorize(server, client_id, redirect_uri):
+    import httpx
+
+    app = server.http_app()
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://tower.example") as http:
+            return await http.get(
+                "/authorize",
+                params={
+                    "response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
+                    "code_challenge": "x" * 43, "code_challenge_method": "S256", "state": "s",
+                },
+            )
+
+
+async def test_registering_a_foreign_redirect_uri_is_refused(oauth_app):
+    r = await _register(oauth_app, [EVIL])
+    assert r.status_code == 400, r.text
+    assert r.json()["error"] == "invalid_redirect_uri"
+
+
+async def test_registering_claude_alongside_a_foreign_uri_is_refused(oauth_app):
+    r = await _register(oauth_app, [tower_mcp.CLAUDE_REDIRECT_URIS[0], EVIL])
+    assert r.status_code == 400, r.text
+
+
+async def test_claude_registers_and_authorizes_as_before(oauth_app):
+    r = await _register(oauth_app, [tower_mcp.CLAUDE_REDIRECT_URIS[0]])
+    assert r.status_code == 201, r.text
+    a = await _authorize(oauth_app, r.json()["client_id"], tower_mcp.CLAUDE_REDIRECT_URIS[0])
+    assert a.status_code == 302 and "/consent" in a.headers["location"], a.text
+
+
+async def test_authorize_with_an_unlisted_redirect_uri_is_refused(oauth_app):
+    r = await _register(oauth_app, [tower_mcp.CLAUDE_REDIRECT_URIS[0]])
+    a = await _authorize(oauth_app, r.json()["client_id"], EVIL)
+    assert a.status_code == 400, a.text
+
+
+async def test_a_foreign_client_stored_before_the_fix_cannot_authorize(oauth_app):
+    from mcp.shared.auth import OAuthClientInformationFull
+    from fastmcp.server.auth.oauth_proxy import OAuthProxy
+    from pydantic import AnyUrl
+
+    # Registered through the unpatched proxy, as an attacker could have done.
+    await OAuthProxy.register_client(
+        oauth_app.auth, OAuthClientInformationFull(client_id="old-evil", redirect_uris=[AnyUrl(EVIL)])
+    )
+    a = await _authorize(oauth_app, "old-evil", EVIL)
+    assert a.status_code == 400, a.text
