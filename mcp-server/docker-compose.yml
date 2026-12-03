@@ -1,0 +1,24 @@
+# Cloudflare tunnel for the Tower MCP server (#168), separate from the
+# other tunnels on nuc11 so it can be stopped or rotated on its own.
+#
+#   docker compose -f ~/.tmux/plugins/claude-tower/mcp-server/docker-compose.yml up -d
+#
+# The token lives outside the repo, in ~/.config/claude-tower/tunnel.env
+# (TUNNEL_TOKEN=...). The public hostname (tower-mcp.iwasete.tokyo ->
+# HTTP localhost:8765) is configured on the tunnel in the Cloudflare
+# dashboard. Host networking, because the server listens on 127.0.0.1 only.
+name: tower-mcp
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.5
+    container_name: tower-mcp-cloudflared
+    restart: always
+    command: tunnel --no-autoupdate run
+    env_file:
+      - ${HOME}/.config/claude-tower/tunnel.env
+    network_mode: host
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
