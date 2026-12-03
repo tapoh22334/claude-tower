@@ -31,7 +31,7 @@ stories:
                GITHUB_CLIENT_ID=<Client ID>
                GITHUB_CLIENT_SECRET=<Client secret>
                ```
-          3. **claude.ai にコネクタを登録する。** 1 と 2 が済み、AI がサーバを起動したあとに行う。claude.ai のウェブ版で Settings → Connectors → Add custom connector を開き、URL に `https://<1 のホスト名>/mcp` を入力する。URL は、`TOWER_MCP_BASE_URL` の末尾に `/mcp` を足した文字列と完全に一致させる。末尾に `/` を付けるなど少しでも違うと、認証が失敗する。GitHub のログイン画面が表示されたら、tapoh22334 でログインする。
+          3. **claude.ai にコネクタを登録する。** 1 と 2 が済み、AI がサーバを起動したあとに行う。claude.ai のウェブ版で Settings → Connectors → Add custom connector を開き、URL に `https://<1 のホスト名>/mcp` を入力する。URL は、`TOWER_MCP_BASE_URL` の末尾に `/mcp` を付け加えた文字列と完全に一致させる。末尾に `/` を付けるなど少しでも異なると、認証が失敗する。GitHub のログイン画面が表示されたら、tapoh22334 でログインする。
 
           サーバは、GitHub のユーザー ID が tapoh22334 の ID(20082385)と一致する利用者だけを受け付ける。ログイン名ではなく ID で照合するのは、名前を変えたあとに同じ名前を他人が取得できるためである。ほかのアカウントでログインしても、どの tool も実行できない。
 
