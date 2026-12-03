@@ -35,11 +35,11 @@ def fake_tower(tmp_path, monkeypatch):
         + "\n"
     )
     sessions = [
-        {"id": "tower_aaa", "state": "active", "wait": "input", "name": "payments 移行", "title": "決済の移行を進めて",
+        {"id": "tower_aaa", "state": "active", "wait": "input", "attention": "needs_reply", "shells": 0, "agents": 0, "name": "payments 移行", "title": "決済の移行を進めて",
          "dir": "/w/payments", "transcript": str(transcript), "last_activity": NOW - 600},
         {"id": "tower_bbb", "state": "dormant", "wait": "", "name": "", "title": "音ライブラリ",
          "dir": "/w/sound", "transcript": "", "last_activity": NOW - 86400 * 3},
-        {"id": "tower_ccc", "state": "busy", "wait": "", "name": "tower CLI 拡張", "title": "x",
+        {"id": "tower_ccc", "state": "busy", "wait": "input", "attention": "background", "shells": 1, "agents": 0, "name": "tower CLI 拡張", "title": "x",
          "dir": "/w/claude-tower", "transcript": "", "last_activity": NOW - 5},
     ]
     (tmp_path / "list.json").write_text(json.dumps(sessions))
@@ -66,7 +66,10 @@ def test_list_sessions_most_recent_first_with_readable_age(fake_tower):
     rows = tower_mcp.list_sessions()
     assert [r["id"] for r in rows] == ["tower_ccc", "tower_aaa", "tower_bbb"]
     assert rows[1]["last_activity"] == "10 min ago"
-    assert rows[1]["waiting"] == "input"
+    assert rows[1]["attention"] == "needs_reply"
+    # busy with only a background shell: not something the user must answer
+    assert rows[0]["attention"] == "background" and rows[0]["background_shells"] == 1
+    assert "waiting" not in rows[0]
     # an unnamed session falls back to its first prompt
     assert rows[2]["name"] == "音ライブラリ"
 
@@ -233,3 +236,10 @@ def test_start_session_unknown_project_is_a_tool_error(fake_tower, tmp_path, mon
     monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: tmp_path / "nohome"))
     with pytest.raises(ToolError, match="No project"):
         tower_mcp.start_session("nothing-here")
+
+
+def test_instructions_say_which_attention_values_need_the_user():
+    text = tower_mcp.INSTRUCTIONS + (tower_mcp.list_sessions.__doc__ or "")
+    for value in ("working", "background", "needs_reply", "needs_approval", "dormant", "broken"):
+        assert value in text
+    assert "Only needs_reply and needs_approval need the user" in tower_mcp.INSTRUCTIONS
