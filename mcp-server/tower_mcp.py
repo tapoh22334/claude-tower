@@ -89,8 +89,9 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   target session and the message with the user before sending.
 - remove_session takes sessions off Tower's list (the same as deleting them
   in the Navigator): it stops them and forgets them, but keeps the
-  conversation. A session at work (working, background, needs_approval) is
-  refused unless force=true, which stops it. Read the session names back and
+  conversation. A session at work (working, background, needs_approval, just
+  sent a message, or running outside Tower) is refused unless force=true,
+  which stops it. Read the session names back and
   confirm with the user before removing.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
@@ -170,9 +171,10 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve(session: str) -> dict[str, Any]:
-    """One session by exact id, bare uuid, or exact name."""
-    everything = _sessions()
+def _resolve(session: str, everything: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One session by exact id, bare uuid, or exact name (from everything, when already listed)."""
+    if everything is None:
+        everything = _sessions()
     want = session.strip()
     for s in everything:
         if want in (s["id"], s["id"].removeprefix("tower_")):
@@ -428,31 +430,60 @@ def _attention(s: dict[str, Any]) -> str:
     return s.get("attention") or {"dormant": "dormant", "dead": "broken", "lost": "broken"}.get(s.get("state", ""), "")
 
 
+def _why_not_removable(s: dict[str, Any]) -> str:
+    """Why removing s without force could lose work, or "" when it cannot."""
+    if s.get("state") == "external":
+        # Tower has no pane to stop: the process would keep running, unlisted.
+        return "running outside Tower"
+    attention = _attention(s)
+    if attention not in REMOVABLE:
+        return attention or "unknown"
+    if _reply_pending(s):
+        return "a message was just sent to it"
+    return ""
+
+
 def remove_session(sessions: list[str], force: bool = False) -> dict[str, Any]:
     """Take sessions off Tower's list, as deleting them in the Navigator does.
 
     Each one is stopped and forgotten by Tower; its conversation transcript is kept.
     sessions: ids, bare uuids or exact names.
-    A session at work (attention working, background or needs_approval, or unknown)
-    is refused unless force=true, which stops it and loses what it was doing.
-    When any session is refused, none is removed.
+    A session at work (attention working, background or needs_approval, unknown,
+    just sent a message, or running outside Tower) is refused unless force=true,
+    which stops it and loses what it was doing. When any session is refused,
+    none is removed.
     """
     if not sessions:
         raise ToolError("Give the sessions to remove")
-    targets = list({t["id"]: t for t in (_resolve(x) for x in sessions)}.values())
+    everything = _sessions()  # one listing for every name: each takes seconds
+    targets = list({t["id"]: t for t in (_resolve(x, everything) for x in sessions)}.values())
+
+    def refuse(busy: list[tuple[dict[str, Any], str]], removed: list[dict[str, str]]) -> ToolError:
+        names = ", ".join(f"{_summary(t)['name'] or t['id']} ({why})" for t, why in busy)
+        done = ", ".join(r["name"] or r["id"] for r in removed) or "none"
+        return ToolError(f"Not removed, still at work: {names}. Already removed: {done}. "
+                         "Pass force=true to stop and remove anyway")
+
     if not force:
-        busy = [t for t in targets if _attention(t) not in REMOVABLE]
+        busy = [(t, why) for t in targets if (why := _why_not_removable(t))]
         if busy:
-            names = ", ".join(f"{_summary(t)['name'] or t['id']} ({_attention(t) or 'unknown'})" for t in busy)
-            raise ToolError(f"Not removed, still at work: {names}. Nothing was removed; pass force=true to stop and remove")
-    removed = []
+            raise refuse(busy, [])
+    removed: list[dict[str, str]] = []
     for t in targets:
+        if not force:
+            # The listing above can be a while old: the session may have started a turn since.
+            fresh = _one(t["id"])
+            if why := _why_not_removable(fresh):
+                raise refuse([(fresh, why)], removed)
         try:
             _tower("delete", t["id"], "--force")
         except ToolError as e:
             done = ", ".join(r["name"] or r["id"] for r in removed) or "none"
             raise ToolError(f"{e} (already removed: {done})") from e
-        removed.append({"id": t["id"], "name": _summary(t)["name"]})
+        entry = {"id": t["id"], "name": _summary(t)["name"]}
+        if t.get("state") == "external":
+            entry["note"] = "Unlisted only: it runs outside Tower and keeps running"
+        removed.append(entry)
     return {"removed": removed}
 
 

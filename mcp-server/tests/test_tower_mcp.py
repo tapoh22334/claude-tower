@@ -48,7 +48,9 @@ def fake_tower(tmp_path, monkeypatch):
     script.write_text(f"""#!/usr/bin/env bash
 printf '%s\\n' "$*" >> {log}
 case "$1" in
-  list) cat {tmp_path}/list.json ;;
+  list)
+    if [[ "${{3:-}}" == --id ]]; then python3 -c "import json,sys; print(json.dumps([s for s in json.load(open(sys.argv[1])) if s['id']==sys.argv[2]]))" {tmp_path}/list.json "$4"
+    else cat {tmp_path}/list.json; fi ;;
   capture) echo "screen of $2" ;;
   restore) shift; printf '%s\n' "$@" > {tmp_path}/restored.txt ;;
   delete)
@@ -452,7 +454,7 @@ def test_remove_a_broken_session(fake_tower):
 @pytest.mark.parametrize("attention", ["working", "background", "needs_approval"])
 def test_remove_refuses_a_session_at_work_and_removes_nothing(fake_tower, attention):
     _set(fake_tower, "tower_ccc", attention=attention)
-    with pytest.raises(ToolError, match=f"tower CLI 拡張.*{attention}"):
+    with pytest.raises(ToolError, match=f"tower CLI 拡張 \\({attention}\\)"):
         tower_mcp.remove_session(["tower_aaa", "tower_ccc"])
     assert _deleted(fake_tower) == []
 
@@ -484,3 +486,39 @@ def test_remove_needs_a_target(fake_tower):
 def test_remove_session_is_a_registered_tool_named_in_the_instructions():
     assert tower_mcp.remove_session in tower_mcp.TOOLS
     assert "remove_session" in tower_mcp.INSTRUCTIONS
+
+
+def test_remove_lists_once_for_every_name(fake_tower):
+    tower_mcp.remove_session(["payments 移行", "音ライブラリ"])
+    full = [l for l in fake_tower.log.read_text().splitlines() if l == "list --json"]
+    assert len(full) == 1
+
+
+def test_remove_refuses_a_session_just_sent_a_message(fake_tower, tmp_path):
+    t = tmp_path / "pending.jsonl"
+    t.write_text(json.dumps({"type": "user", "message": {"content": "次のタスクを進めて"}}) + "\n")
+    _set(fake_tower, "tower_aaa", transcript=str(t))
+    with pytest.raises(ToolError, match="just sent"):
+        tower_mcp.remove_session(["tower_aaa"])
+    assert _deleted(fake_tower) == []
+
+
+def test_remove_rechecks_each_session_just_before_deleting_it(fake_tower, monkeypatch):
+    real_one = tower_mcp._one
+
+    def started_a_turn(sid):
+        s = real_one(sid)
+        return {**s, "attention": "working"} if sid == "tower_bbb" else s
+
+    monkeypatch.setattr(tower_mcp, "_one", started_a_turn)
+    with pytest.raises(ToolError, match=r"音ライブラリ \(working\).*Already removed: payments 移行"):
+        tower_mcp.remove_session(["tower_aaa", "tower_bbb"])
+    assert _deleted(fake_tower) == ["tower_aaa"]
+
+
+def test_remove_refuses_an_external_session_and_force_only_unlists_it(fake_tower):
+    _set(fake_tower, "tower_aaa", state="external")
+    with pytest.raises(ToolError, match="running outside Tower"):
+        tower_mcp.remove_session(["tower_aaa"])
+    r = tower_mcp.remove_session(["tower_aaa"], force=True)
+    assert "keeps running" in r["removed"][0]["note"]
