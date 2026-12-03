@@ -70,6 +70,9 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   When the user names a session loosely, find it first; if several match,
   read the names back and let the user choose.
 - read_session shows the end of a session's screen and its last messages.
+- restore_sessions starts dormant sessions again (one, several, or all).
+- start_session starts a new session in a project directory, optionally with
+  a first prompt. Say which project you resolved before starting it.
 - send_to_session types a message into a running session and submits it.
   Text starting with "/" runs that slash command or skill there. Confirm the
   target session and the message with the user before sending.
@@ -260,7 +263,64 @@ def send_to_session(session: str, text: str, force: bool = False) -> dict[str, A
     return {"sent": True, "id": s["id"], "name": _summary(s)["name"]}
 
 
-TOOLS = [list_sessions, find_sessions, read_session, send_to_session]
+def restore_sessions(sessions: list[str] | None = None, all_dormant: bool = False) -> dict[str, Any]:
+    """Start dormant sessions again.
+
+    sessions: ids, bare uuids or exact names. all_dormant: restore every dormant session instead.
+    A session already running counts as restored. Dead or lost sessions cannot be restored.
+    """
+    if all_dormant:
+        targets = _sessions("dormant")
+    else:
+        if not sessions:
+            raise ToolError("Give sessions, or all_dormant=true")
+        targets = [_resolve(x) for x in sessions]
+    if not targets:
+        return {"restored": [], "note": "No dormant sessions"}
+    bad = [t for t in targets if t["state"] in ("dead", "lost")]
+    if bad:
+        names = ", ".join(_summary(t)["name"] or t["id"] for t in bad)
+        raise ToolError(f"Cannot restore (directory or transcript is gone): {names}")
+    _tower("restore", *[t["id"] for t in targets])
+    return {"restored": [{"id": t["id"], "name": _summary(t)["name"]} for t in targets]}
+
+
+def _project_dir(project: str) -> str:
+    """A project directory from a path, a name under ~/working, or a session's directory name."""
+    want = project.strip()
+    p = Path(want).expanduser()
+    if p.is_absolute():
+        if p.is_dir():
+            return str(p)
+        raise ToolError(f"No such directory: {want}")
+    working = Path.home() / "working" / want
+    if working.is_dir():
+        return str(working)
+    dirs = sorted({s["dir"] for s in _sessions() if s.get("dir") and Path(s["dir"]).name == want})
+    dirs = [d for d in dirs if Path(d).is_dir()]
+    if len(dirs) == 1:
+        return dirs[0]
+    if dirs:
+        raise ToolError(f"Several projects are named {want!r}: {', '.join(dirs)}; pass the full path")
+    raise ToolError(f"No project {want!r} (looked for ~/working/{want} and the directories of existing sessions)")
+
+
+def start_session(project: str, prompt: str = "") -> dict[str, Any]:
+    """Start a new Claude session in a project directory, with an optional first prompt.
+
+    project: a directory path, a name under ~/working, or the directory name of an existing session.
+    """
+    directory = _project_dir(project)
+    args = ["open", directory]
+    stdin = None
+    if prompt.strip():
+        args += ["--prompt-file", "-"]
+        stdin = _typeable(prompt)
+    session_id = _tower(*args, stdin=stdin).strip()
+    return {"started": True, "id": session_id, "dir": directory}
+
+
+TOOLS = [list_sessions, find_sessions, read_session, send_to_session, restore_sessions, start_session]
 
 
 # --- auth ---------------------------------------------------------------------
