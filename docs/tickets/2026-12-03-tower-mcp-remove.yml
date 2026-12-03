@@ -1,0 +1,35 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-tower-mcp-remove.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+stories:
+  - issue: 156
+    title: iPhone の Claude から音声で、Tower のセッション全体を調べて操作できるようにする
+    children:
+      - issue: 182
+        title: MCP から、作業の終わったセッションを Tower の一覧から除外できるようにする
+        body: |
+          ## やること
+          MCP サーバに `remove_session` を追加する。この tool は、指定したセッションを Tower の一覧から除外する。現在の tool には一覧から除外する手段がない。`/exit` を送ってセッションを止めても、セッションは dormant として一覧に残る。そのため、iPhone の音声から作業の終わったセッションを一覧から除外できない。
+
+          処理は Navigator の削除(`d`)と同じ `tower delete <id> --force` を呼ぶ。MCP サーバに独自の削除処理を持たせない。`tower delete` は tmux のセッションを止め、Tower の登録を削除する。Claude の transcript は削除しないため、会話は残り、`tower add` で一覧に戻せる。
+
+          ## 設計判断
+          - **作業中のセッションは、既定では除外を拒否する。** attention が `working`・`background`・`needs_approval` のセッションが対象である。除外すると tmux のセッションごと止まるため、進行中のターン・バックグラウンドのシェルやエージェント・承認待ちの操作が失われる。音声の聞き違いで別のセッションを指定する危険もある。拒否のメッセージには、セッションの名前と attention を入れる。
+          - **`force=true` を指定したときだけ、作業中のセッションも止めて除外する。** 利用者が状態を承知のうえで除外したい場合のためである。
+          - **確認なしで除外するのは、`needs_reply`・`dormant`・`broken` のセッションだけにする。** どれも実行中の処理がない。`needs_reply` のセッションも、会話は transcript への書き込みが完了している。そのため、止めても失うものがない。`/exit` を送ってから除外する余分な手順も不要になる。
+          - **attention を判定できないセッションは、作業中と同じく拒否する。** 状態が分からないときに止めると、作業を失うおそれがあるためである。
+          - **複数のセッションを一度に指定できるようにする。** `restore_sessions` と同じく、id・uuid・名前のリストで受け取る。1 つでも拒否の条件に該当すれば、どのセッションも除外しない。一部だけ除外されると、音声では結果を把握しにくいためである。
+          - **`needs_reply` でも、送信した直後のメッセージをまだ処理していないセッションは拒否する。** `send_to_session` の直後は、Claude がメッセージを読み込むまで画面が待機中の表示になる。`wait_for_session` と同じく、transcript の最後が利用者のメッセージなら作業中とみなす。
+          - **Tower の外で実行されている(external)セッションは拒否する。** Tower には止める pane がないため、除外しても処理は実行され続け、一覧から見えなくなるだけである。`force=true` のときは登録だけを削除し、結果にその旨を書く。
+          - **一覧は 1 回だけ取得し、各セッションを削除する直前に状態を再取得する。** 一覧の取得には数秒かかる。名前ごとに取得すると、判定に使った状態が古くなり、その間に作業を始めたセッションを止めるおそれがある。直前の確認で作業中と分かったときは、そこで除外の処理を中止し、それまでに除外したセッションを報告する。
+          - **MCP の説明文に、除外の前に対象を利用者に読み上げて確認するよう書く。** `send_to_session` と同じ扱いである。
+
+          ## 完了条件
+          - [ ] `remove_session` で、`needs_reply`・`dormant`・`broken` のセッションが一覧から除外され、transcript は残る
+          - [ ] `working`・`background`・`needs_approval` のセッションは、`force` を指定しない限り拒否され、どのセッションも除外されない
+          - [ ] 複数を指定して 1 つでも拒否されたときは、どのセッションも除外されない
+          - [ ] テスト(`mcp-server/tests`)で上の 3 つを確かめる
