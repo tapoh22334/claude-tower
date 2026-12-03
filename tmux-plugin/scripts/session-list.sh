@@ -20,7 +20,9 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 such as the MCP server: id, state, wait, name, title, dir,
 #                 transcript, last_activity, attention, shells, agents,
 #                 shares_conversation_with (another running session whose
-#                 pane runs the same conversation; "" when none, #176).
+#                 pane runs the same conversation; "" when none, #176),
+#                 done (marked done with `tower done`, #186), done_at (epoch
+#                 seconds, 0 when not done) and summary ("" when not done).
 #                 wait is the older, raw signal (input, permission, question;
 #                 "" when working or not running). attention is the answer to
 #                 "does it need a person" (see lib/session-attention.sh): only
@@ -32,6 +34,7 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 seconds; the full list takes several).
 #   --state S     only sessions in state S; without --long or --json, prints
 #                 the ids one per line, ready to hand to `tower restore`
+#   --done        only sessions marked done (#186); combines like --state
 # A bare FORMAT word (raw, pretty) keeps the old behaviour; `json` is the
 # same as --json.
 format=""
@@ -39,6 +42,7 @@ long=0
 json=0
 only_id=""
 want_state=""
+want_done=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --long | -l) long=1 ;;
@@ -52,6 +56,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --state=*) want_state="${1#--state=}" ;;
+        --done) want_done=1 ;;
         --id)
             [[ $# -ge 2 ]] || {
                 handle_error "--id needs a session id"
@@ -98,8 +103,8 @@ if [[ -n "$only_id" ]] && ((!json)); then
     handle_error "--id works with --json only"
     exit 2
 fi
-if [[ -n "$only_id" && -n "$want_state" ]]; then
-    handle_error "--id and --state cannot be combined"
+if [[ -n "$only_id" ]] && { [[ -n "$want_state" ]] || ((want_done)); }; then
+    handle_error "--id cannot be combined with --state or --done"
     exit 2
 fi
 
@@ -144,16 +149,23 @@ _json_line() {
     esac
     # Bare call: it answers in globals.
     session_attention "$session_id" "$state"
-    local shared
+    local shared done=false done_at=0 summary=""
     shared=$(shared_conversation_with "$session_id")
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s}' \
+    if session_done_current "$session_id"; then
+        done=true
+        done_at=$(session_done_at "$session_id")
+        [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
+        summary=$(session_done_summary "$session_id") || summary=""
+    fi
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s}' \
         "$(_json_str "$session_id")" "$(_json_str "$state")" "$(_json_str "$wait")" \
         "$(_json_str "$name")" "$(_json_str "$title")" "$(_json_str "$dir")" \
         "$(_json_str "$jsonl")" "$activity" "$(_json_str "$ATTENTION")" \
-        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "$(_json_str "$shared")"
+        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "$(_json_str "$shared")" \
+        "$done" "$done_at" "$(_json_str "$summary")"
 }
 
-if ((long || json)) || [[ -n "$want_state" ]]; then
+if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
     # Follow /clear'd sessions to the conversation their pane runs now, as
     # the Navigator does; without the map live_claude_id falls back to the
     # live_id the Navigator last recorded, stale when it is not running.
@@ -185,6 +197,7 @@ if ((long || json)) || [[ -n "$want_state" ]]; then
     while IFS=':' read -r session_id state; do
         [[ -z "$session_id" ]] && continue
         [[ -n "$want_state" && "$state" != "$want_state" ]] && continue
+        ((want_done)) && ! session_done_current "$session_id" && continue
         if ((json)); then
             ((first)) || echo ","
             first=0
@@ -213,6 +226,7 @@ case "$format" in
             [[ -z "$session_id" ]] && continue
 
             state_icon=$(get_state_icon "$state")
+            session_done_current "$session_id" && state_icon="$ICON_STATE_DONE"
             display_name="${session_id#tower_}"
 
             printf "%s %-25s\n" "$state_icon" "$display_name"

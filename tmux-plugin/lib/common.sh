@@ -393,6 +393,25 @@ set_nav_selected() {
 # live (dormant / unregistered): switch-client would fail and leave the old
 # pane on screen, so detach the client instead; the view's poll then paints
 # the dormant/placeholder screen for the new selection.
+# A done session (#186) is browsed as its summary: while the list has the
+# focus, the view pane draws the done card instead of attaching. i/Enter
+# moves the focus to the view, and the view then attaches as usual.
+# The view pane counts as in use when it is the Navigator's active pane, not
+# only when the focus file says so: a click or a tmux pane key moves into it
+# without i/Enter, and a focus file left at "view" by a list loop that
+# restarted would otherwise attach every done row. The focus file decides
+# only when tmux cannot be asked.
+view_shows_done_card() {
+    is_session_done "$1" || return 1
+    local active
+    if active=$(nav_tmux display-message -p -t "$TOWER_NAV_SESSION:0.1" '#{pane_active}' 2>/dev/null) &&
+        [[ "$active" == [01] ]]; then
+        [[ "$active" == 0 ]]
+        return
+    fi
+    [[ "$(get_nav_focus)" != view ]]
+}
+
 nav_redirect_view() {
     local selected view_tty
     selected=$(get_nav_selected)
@@ -414,7 +433,10 @@ nav_redirect_view() {
     # A project row (dir:<path>) is never a session. Decide by the id's
     # shape, not by has-session: tmux resolves "dir:" as session "dir" by
     # prefix, so a session named dir* would have been switched to.
-    if [[ "$selected" != dir:* ]] && session_tmux has-session -t "$selected" 2>/dev/null; then
+    # A done session shows its summary card, drawn by the view's own poll
+    # once the client is detached.
+    if [[ "$selected" != dir:* ]] && ! view_shows_done_card "$selected" &&
+        session_tmux has-session -t "$selected" 2>/dev/null; then
         session_tmux switch-client -c "$view_tty" -t "$selected" 2>/dev/null || true
     else
         session_tmux detach-client -t "$view_tty" 2>/dev/null || true
@@ -1088,6 +1110,115 @@ clear_session_new() {
     rm -f "${TOWER_METADATA_DIR}/${1}.new" 2>/dev/null || true
 }
 
+# Done mark (#186). A session that finished its work carries <id>.done next
+# to its metadata. It stays until the owner has read the summary and removed
+# the session, or until new work reaches it: tower send takes it off, and so
+# does a prompt typed into the session after the mark (session_done_refresh).
+# Not a state: the session keeps running and keeps its state; the Navigator
+# shows ✔ in place of the state icon. Kept out of the .meta file and out of
+# /tmp for the reasons mark_session_new gives. Its mtime is when it was
+# marked. Layout:
+#   transcript=<path of the conversation when marked>   (absent: unknown)
+#   offset=<its size in bytes then>
+#   ---
+#   <the summary: purpose, what was done, result>
+# Written with tmp+mv so a rebuild never reads half a summary. Fails for an
+# unregistered session.
+#   $1 session id   $2 summary   $3 (optional) the session's transcript
+mark_session_done() {
+    local session_id="$1" summary="$2" jsonl="${3:-}" size
+    local file="${TOWER_METADATA_DIR}/${session_id}.done"
+    [[ -f "${TOWER_METADATA_DIR}/${session_id}.meta" ]] || return 1
+    local tmp="${file}.$$"
+    if {
+        if [[ -n "$jsonl" && -f "$jsonl" ]] && size=$(stat -c %s "$jsonl" 2>/dev/null); then
+            printf 'transcript=%s\noffset=%s\n' "$jsonl" "$size"
+        fi
+        printf -- '---\n%s\n' "$summary"
+    } >"$tmp" 2>/dev/null && mv -f "$tmp" "$file"; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null
+    return 1
+}
+
+# No fork: the list build calls this once per row.
+is_session_done() {
+    [[ -f "${TOWER_METADATA_DIR}/${1}.done" ]]
+}
+
+# The summary alone (everything after the --- line).
+session_done_summary() {
+    local file="${TOWER_METADATA_DIR}/${1}.done" line out="" body=0
+    [[ -f "$file" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if ((body)); then
+            out+="$line"$'\n'
+        elif [[ "$line" == --- ]]; then
+            body=1
+        fi
+    done <"$file"
+    printf '%s' "$out"
+}
+
+# Epoch seconds the session was marked done, 0 when it is not.
+session_done_at() {
+    local file="${TOWER_METADATA_DIR}/${1}.done" at
+    at=$(stat -c %Y "$file" 2>/dev/null) || at=0
+    echo "${at:-0}"
+}
+
+# session_done_refresh with the session's transcript looked up, then whether
+# it is (still) done. For callers that hold no transcript path.
+session_done_current() {
+    is_session_done "$1" || return 1
+    local jsonl
+    jsonl=$(find_session_jsonl "$(live_claude_id "$1")" 2>/dev/null) || jsonl=""
+    session_done_refresh "$1" "$jsonl"
+    is_session_done "$1"
+}
+
+clear_session_done() {
+    rm -f "${TOWER_METADATA_DIR}/${1}.done" 2>/dev/null || true
+}
+
+# Take the done mark off when the person has given the session new work since
+# it was marked: a prompt in the transcript after the recorded offset, or a
+# different conversation in its pane (/clear). Typing into the session in the
+# Navigator's view is the common way back to work, and it goes through no
+# Tower command. Only prompts count: Claude's own report after `tower done`,
+# tool results, meta entries and harness notifications do not (the same
+# rules as the MCP server's _is_prompt). A mark without a recorded transcript
+# is left alone.
+#   $1 session id   $2 the session's transcript now ("" when unknown)
+session_done_refresh() {
+    local session_id="$1" now="${2:-}" file key value marked="" offset="" size
+    file="${TOWER_METADATA_DIR}/${session_id}.done"
+    [[ -f "$file" ]] || return 0
+    while IFS='=' read -r key value; do
+        case "$key" in
+            transcript) marked="$value" ;;
+            offset) offset="$value" ;;
+            ---) break ;;
+        esac
+    done <"$file"
+    [[ -n "$marked" && "$offset" =~ ^[0-9]+$ && -n "$now" ]] || return 0
+    if [[ "$now" != "$marked" ]]; then
+        clear_session_done "$session_id"
+        return 0
+    fi
+    size=$(stat -c %s "$now" 2>/dev/null) || return 0
+    ((size > offset)) || return 0
+    if tail -c +"$((offset + 1))" "$now" 2>/dev/null |
+        grep -F '"type":"user"' |
+        grep -v -e '"isMeta":true' -e '"isCompactSummary":true' -e '"tool_use_id"' \
+            -e '"content":"<task-notification' -e '"content":"<system-reminder' \
+            -e '"text":"<task-notification' -e '"text":"<system-reminder' >/dev/null; then
+        clear_session_done "$session_id"
+    fi
+    return 0
+}
+
 # Delete session metadata file
 # Arguments:
 #   $1 - Session ID
@@ -1101,8 +1232,9 @@ delete_metadata() {
     # The initial prompt `tower open` saved for the session (see
     # start_claude_session) has no reader once the session is gone.
     rm -f "${TOWER_METADATA_DIR}/${session_id}.prompt" 2>/dev/null || true
-    # Nor the new-session mark (#151).
+    # Nor the new-session mark (#151), nor the done mark (#186).
     clear_session_new "$session_id"
+    clear_session_done "$session_id"
 }
 
 # ----------------------------------------------------------------------------
@@ -1688,6 +1820,9 @@ readonly ICON_STATE_STARTING="◐"
 # Not a state: replaces the state icon until a Tower-created session is
 # opened once (#151, see mark_session_new).
 readonly ICON_STATE_NEW="✚"
+# Not a state either: replaces the state icon while the session carries the
+# done mark (#186, see mark_session_done).
+readonly ICON_STATE_DONE="✔"
 readonly ICON_STATE_DELETING="⌫"
 
 # Cheap 2-state check (active/dormant), for callers that don't need

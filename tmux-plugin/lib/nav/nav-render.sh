@@ -33,6 +33,7 @@ readonly NAV_C_ACTIVE=$'\033[32m'    # Green - active sessions
 readonly NAV_C_DORMANT=$'\033[90m'   # Gray - dormant sessions
 
 readonly NAV_C_EXTERNAL=$'\033[36m'  # Cyan - running outside Tower
+readonly NAV_C_DONE=$'\033[1;33m'     # Yellow bold - done, summary not yet read (#186)
 
 # Rows and headers render inside this many cells, so a wide terminal does
 # not stretch a one-line title across the whole screen. Overridable.
@@ -419,7 +420,7 @@ show_help() {
     # Keep it within 80 columns: a wrapped line pushes the title off a 24-row
     # screen. Blank (no icon) is an idle session with nothing unread (#130).
     # The blank line before "Press any key" went to the second States line.
-    echo "  States:  ${SPINNER_FRAMES[0]} working  • new output  ✚ not opened yet  ○ dormant"
+    echo "  States:  ${SPINNER_FRAMES[0]} working  • new output  ✚ not opened yet  ✔ done  ○ dormant"
     echo "           ◇ external  ✗/? gone  blank idle"
     echo "  Badges:  ✦N agents  ⚙N shells (after the icon)  ⚡N unmanaged claude in dir"
     echo -e "${NAV_C_DIM}Press any key to continue...${NAV_C_NORMAL}"

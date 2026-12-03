@@ -11,6 +11,7 @@
 #   capture     Print the end of a running session's screen
 #   send        Type a message (or /skill) into a running session
 #   rename      Set or clear a session's Navigator display name
+#   done        Mark a session done with a summary (or show / clear it)
 #   open        Start a new session in a directory (optional initial prompt)
 #   project new Create a project directory, git init, start its first session
 #   project rm  Remove a project from the Navigator list
@@ -37,7 +38,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|open|project new|project rm|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|project new|project rm|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -45,6 +46,7 @@ Commands:
     --long        Tab-separated: id state name title dir transcript
     --json        JSON array: id state wait name title dir transcript last_activity
     --state S     Only state S (dormant, active, busy, dead, ...): ids only
+    --done        Only sessions marked done (ids only without --json)
   capture       Print the last lines of a running session's screen
     SESSION_ID    Session to read
     --lines N     How many non-empty lines (default 40)
@@ -57,6 +59,12 @@ Commands:
     NAME          New name (omit the session inside a Tower pane)
     --session ID  Target session (required outside a Tower pane)
     --clear       Remove the name, back to the first-prompt title
+  done          Mark a session done: the owner reads the summary, then removes it
+    --summary TEXT        Short summary: purpose, what was done, result
+    --summary-file PATH   Summary from a file (- = stdin)
+    --show                Print the summary
+    --clear               Take the done mark off
+    --session ID          Target session (required outside a Tower pane)
   open          Start a new session in a directory (in the background)
     DIR           Project directory
     --prompt TEXT        First prompt for the new session
@@ -80,6 +88,7 @@ Session States:
     Idle        Claude is waiting for input (no icon)
   ! Exited      Claude process has exited
   ○ Dormant     Session needs restoration
+  ✔ Done        Finished; read its summary, then delete it
 
 Key Bindings (in Navigator):
   j/k           Navigate sessions
@@ -137,6 +146,10 @@ main() {
         rename)
             shift
             exec "$SCRIPT_DIR/session-rename.sh" "$@"
+            ;;
+        done)
+            shift
+            exec "$SCRIPT_DIR/session-done.sh" "$@"
             ;;
         open)
             shift

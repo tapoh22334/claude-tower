@@ -38,7 +38,8 @@ def fake_tower(tmp_path, monkeypatch):
         {"id": "tower_aaa", "state": "active", "wait": "input", "attention": "needs_reply", "shells": 0, "agents": 0, "name": "payments 移行", "title": "決済の移行を進めて",
          "dir": "/w/payments", "transcript": str(transcript), "last_activity": NOW - 600},
         {"id": "tower_bbb", "state": "dormant", "wait": "", "name": "", "title": "音ライブラリ",
-         "dir": "/w/sound", "transcript": "", "last_activity": NOW - 86400 * 3},
+         "dir": "/w/sound", "transcript": "", "last_activity": NOW - 86400 * 3,
+         "done": True, "done_at": NOW - 120, "summary": "目的: 音を揃える\n結果: 完了"},
         {"id": "tower_ccc", "state": "busy", "wait": "input", "attention": "background", "shells": 1, "agents": 0, "name": "tower CLI 拡張", "title": "x",
          "dir": "/w/claude-tower", "transcript": "", "last_activity": NOW - 5},
     ]
@@ -57,6 +58,9 @@ case "$1" in
     if [[ "$2" == tower_ccc ]]; then echo "Session does not exist: ccc" >&2; exit 1; fi
     printf '%s\n' "$2" >> {tmp_path}/deleted.txt ;;
   open) cat > {tmp_path}/prompt.txt; echo tower_new ;;
+  done)
+    if [[ "$3" == tower_ccc ]]; then echo "Session not registered: tower_ccc" >&2; exit 1; fi
+    if [[ "$4" == --clear ]]; then : > {tmp_path}/cleared.txt; else cat > {tmp_path}/done.txt; fi; echo "$3" ;;
   send)
     if [[ "$2" == tower_bbb ]]; then echo "Session is not running: tower_bbb (run 'tower restore tower_bbb' first)" >&2; exit 1; fi
     cat > {tmp_path}/sent.txt; echo "$2" ;;
@@ -684,3 +688,55 @@ def test_last_reply_passes_over_a_message_not_answered_yet(tmp_path):
 def test_read_sessions_with_only_blank_ids_is_an_error(fake_tower):
     with pytest.raises(ToolError, match="empty"):
         tower_mcp.read_sessions(sessions=["  "])
+
+
+# --- done (#186) ----------------------------------------------------------------
+
+
+def test_list_sessions_says_which_are_done_with_the_summary(fake_tower):
+    rows = {r["id"]: r for r in tower_mcp.list_sessions()}
+    assert rows["tower_bbb"]["done"] is True
+    assert rows["tower_bbb"]["summary"] == "目的: 音を揃える\n結果: 完了"
+    assert rows["tower_bbb"]["done_at"] == "2 min ago"
+    assert rows["tower_aaa"]["done"] is False
+    assert "summary" not in rows["tower_aaa"]
+
+
+def test_list_sessions_done_only(fake_tower):
+    assert [r["id"] for r in tower_mcp.list_sessions(done=True)] == ["tower_bbb"]
+
+
+def test_read_sessions_carries_done_and_summary(fake_tower):
+    r = tower_mcp.read_sessions(sessions=["tower_bbb", "tower_aaa"])
+    by = {s["id"]: s for s in r["sessions"]}
+    assert by["tower_bbb"]["done"] is True and by["tower_bbb"]["summary"].startswith("目的")
+    assert by["tower_aaa"]["done"] is False
+
+
+def test_read_session_carries_the_summary(fake_tower):
+    r = tower_mcp.read_session("tower_bbb")
+    assert r["done"] is True and "音を揃える" in r["summary"]
+
+
+def test_mark_session_done_hands_the_summary_to_tower_done(fake_tower):
+    r = tower_mcp.mark_session_done("payments 移行", "目的: x\nやったこと: y\n結果: z")
+    assert r == {"done": True, "id": "tower_aaa", "name": "payments 移行"}
+    assert (fake_tower.dir / "done.txt").read_text() == "目的: x\nやったこと: y\n結果: z"
+    assert "done --session tower_aaa --summary-file -" in fake_tower.log.read_text()
+
+
+def test_mark_session_done_refuses_an_empty_summary(fake_tower):
+    with pytest.raises(ToolError):
+        tower_mcp.mark_session_done("tower_aaa", "  ")
+    assert not (fake_tower.dir / "done.txt").exists()
+
+
+def test_mark_session_done_clear_takes_the_mark_off(fake_tower):
+    r = tower_mcp.mark_session_done("tower_bbb", clear=True)
+    assert r["done"] is False
+    assert (fake_tower.dir / "cleared.txt").exists()
+
+
+def test_mark_session_done_is_a_tool_and_explained(fake_tower):
+    assert tower_mcp.mark_session_done in tower_mcp.TOOLS
+    assert "mark_session_done" in tower_mcp.INSTRUCTIONS and "summary" in tower_mcp.INSTRUCTIONS

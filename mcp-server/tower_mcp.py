@@ -96,6 +96,13 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   sent a message, or running outside Tower) is refused unless force=true,
   which stops it. Read the session names back and
   confirm with the user before removing.
+- done=true marks a session that finished its work; summary is what it left
+  (purpose, what was done, result), done_at when. Done sessions stay listed
+  until the user has heard the summary and removes them, like unread mail:
+  when the user asks what is finished, use list_sessions(done=true) and read
+  each summary aloud, then offer remove_session for the ones they confirm.
+  mark_session_done marks a session done with a summary (clear=true takes the
+  mark off); sending a session a new message also takes it off.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).
@@ -171,7 +178,15 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
         # Another running session on the same conversation (#176): both write
         # one transcript, which the user needs to hear about.
         **({"shares_conversation_with": s["shares_conversation_with"]} if s.get("shares_conversation_with") else {}),
+        **_done(s),
     }
+
+
+def _done(s: dict[str, Any]) -> dict[str, Any]:
+    """done, and for a done session when and its summary (#186)."""
+    if not s.get("done"):
+        return {"done": False}
+    return {"done": True, "done_at": _ago(int(s.get("done_at") or 0)), "summary": s.get("summary", "")}
 
 
 def _resolve(session: str, everything: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -340,7 +355,7 @@ def _typeable(text: str) -> str:
     return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n"))
 
 
-def list_sessions(state: str | None = None) -> list[dict[str, Any]]:
+def list_sessions(state: str | None = None, done: bool = False) -> list[dict[str, Any]]:
     """Every Tower session, most recently active first.
 
     attention says whether a session needs the user. Only needs_reply (its turn
@@ -349,8 +364,12 @@ def list_sessions(state: str | None = None) -> list[dict[str, Any]]:
     shell or agent still running) do not; dormant (stopped) and broken (directory
     or transcript gone) are not running.
     state: keep only one state: busy, active, dormant, starting, external, dead or lost.
+    done: keep only sessions marked done (finished, with a summary the user has
+          not yet confirmed by removing the session).
     """
     rows = _sessions(state)
+    if done:
+        rows = [s for s in rows if s.get("done")]
     rows.sort(key=lambda s: int(s.get("last_activity") or 0), reverse=True)
     return [_summary(s) for s in rows]
 
@@ -589,6 +608,26 @@ def remove_session(sessions: list[str], force: bool = False) -> dict[str, Any]:
     return {"removed": removed}
 
 
+def mark_session_done(session: str, summary: str = "", clear: bool = False) -> dict[str, Any]:
+    """Mark a session done with a short summary, or take the mark off (clear=true).
+
+    session: id (tower_<uuid>), bare uuid, or exact name.
+    summary: a few lines: the purpose, what was done, and the result (finished,
+             or what is left and where it continues).
+    A done session stays listed, marked, until the user removes it.
+    """
+    s = _lookup(session)
+    name = _summary(s)["name"]
+    if clear:
+        _tower("done", "--session", s["id"], "--clear")
+        return {"done": False, "id": s["id"], "name": name}
+    clean = _typeable(summary).strip()
+    if not clean:
+        raise ToolError("The summary is empty")
+    _tower("done", "--session", s["id"], "--summary-file", "-", stdin=clean)
+    return {"done": True, "id": s["id"], "name": name}
+
+
 ATTENTIONS = ("working", "background", "needs_reply", "needs_approval", "dormant", "broken")
 READ_WORKERS = 8
 
@@ -603,6 +642,7 @@ def _status(s: dict[str, Any], max_chars: int) -> dict[str, Any]:
         "last_activity": _ago(int(s.get("last_activity") or 0)),
         "last_reply": reply,
         "truncated": cut,
+        **_done(s),
     }
 
 
@@ -666,7 +706,7 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
 
 
 TOOLS = [list_sessions, find_sessions, read_session, read_sessions, send_to_session, wait_for_session,
-         restore_sessions, start_session, remove_session]
+         restore_sessions, start_session, remove_session, mark_session_done]
 
 
 # --- auth ---------------------------------------------------------------------
