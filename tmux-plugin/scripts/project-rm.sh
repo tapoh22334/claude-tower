@@ -48,6 +48,8 @@ CANON=$(canon_project_dir "$DIR") || {
     handle_error "Not an absolute path: $DIR"
     exit 2
 }
+# A worktree path names the project it is listed under: its repository (#154).
+CANON=$(project_root_dir "$CANON")
 if ! project_registered "$CANON"; then
     handle_error "Project not registered: $CANON"
     exit 1

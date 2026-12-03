@@ -1022,6 +1022,91 @@ canon_project_dir() {
     echo "$d"
 }
 
+# A linked git worktree belongs to its repository's project (#154): sessions
+# in ../repo-feature are listed under repo, not as a project of their own.
+# Answers are cached per directory in this file, so a rebuild does not run
+# git once per row: "dir<TAB>root<TAB>signature" lines, the last one for a
+# dir wins. The signature is what the dir's .git looked like when git was
+# asked (_git_link_sig); a new answer is written only when it has changed.
+TOWER_WORKTREE_ROOTS_FILE="${TOWER_METADATA_DIR}/worktree-roots.cache"
+
+# What $1/.git is: "f:<its gitdir line>" for a file (a worktree or a
+# submodule), "d" for a directory (a main tree), "-" for nothing.
+_git_link_sig() {
+    local line=""
+    if [[ -f "$1/.git" ]]; then
+        IFS= read -r line <"$1/.git" || true
+        printf 'f:%s\n' "$line"
+    elif [[ -d "$1/.git" ]]; then
+        echo d
+    else
+        echo -
+    fi
+}
+
+# The project dir a directory belongs to: for a linked worktree (or a
+# directory inside one) the main working tree, else the directory itself,
+# canonical. A directory that is gone keeps the last answer seen for it, so
+# a removed worktree's sessions stay with their repository; one never seen
+# is returned as it is.
+project_root_dir() {
+    local d root="" sig="" line rest cur
+    d=$(canon_project_dir "${1:-}") || {
+        printf '%s\n' "${1:-}"
+        return 0
+    }
+    if [[ -f "$TOWER_WORKTREE_ROOTS_FILE" ]]; then
+        while IFS= read -r line; do
+            [[ "${line%%$'\t'*}" == "$d" ]] || continue
+            rest="${line#*$'\t'}"
+            root="${rest%%$'\t'*}"
+            sig="${rest#*$'\t'}"
+        done <"$TOWER_WORKTREE_ROOTS_FILE"
+    fi
+    if [[ ! -d "$d" ]]; then
+        printf '%s\n' "${root:-$d}"
+        return 0
+    fi
+    cur=$(_git_link_sig "$d")
+    if [[ -n "$root" && "$sig" == "$cur" ]]; then
+        printf '%s\n' "$root"
+        return 0
+    fi
+    root=$(_worktree_main_dir "$d") || root="$d"
+    ensure_metadata_dir
+    printf '%s\t%s\t%s\n' "$d" "$root" "$cur" >>"$TOWER_WORKTREE_ROOTS_FILE" 2>/dev/null || true
+    printf '%s\n' "$root"
+}
+
+# Main-tree counterpart of $1 (an existing canonical dir) when it is in a
+# linked worktree; fails otherwise (not a repo, the main tree, a bare repo).
+_worktree_main_dir() {
+    local d="$1" out git_dir common prefix main
+    out=$(git -C "$d" rev-parse --git-dir --git-common-dir --show-prefix 2>/dev/null) || return 1
+    {
+        IFS= read -r git_dir
+        IFS= read -r common
+        IFS= read -r prefix
+    } <<<"$out"
+    [[ "$git_dir" == /* ]] || git_dir="$d/$git_dir"
+    [[ "$common" == /* ]] || common="$d/$common"
+    git_dir=$(cd -- "$git_dir" 2>/dev/null && pwd -P) || return 1
+    common=$(cd -- "$common" 2>/dev/null && pwd -P) || return 1
+    [[ "$git_dir" != "$common" ]] || return 1
+    # The main tree is the parent of its .git; a bare repository has none.
+    [[ "${common##*/}" == ".git" ]] || return 1
+    main="${common%/.git}"
+    [[ -z "$main" ]] && main="/"
+    prefix="${prefix%/}"
+    # A subdirectory keeps its place under the main tree, unless the main
+    # tree has no such directory (it exists only on the worktree's branch):
+    # then the main tree itself, rather than a group for a missing dir.
+    if [[ -n "$prefix" && -d "${main%/}/$prefix" ]]; then
+        main="${main%/}/$prefix"
+    fi
+    printf '%s\n' "$main"
+}
+
 # Registered project directories, one per line, in file order. Blank and
 # relative lines are skipped (a hand-edited file must not take the list down).
 list_projects() {
@@ -1034,13 +1119,21 @@ list_projects() {
 }
 
 project_registered() {
-    local want all
+    local want line
     want=$(canon_project_dir "$1") || return 1
-    # Not `list_projects | grep -q`: grep -q exits on the first match, the
-    # writer gets SIGPIPE on the next line, and under pipefail the pipeline
-    # then fails at random (it did, in bats, timing-dependent).
-    all=$(list_projects)
-    grep -qxF -- "$want" <<<"$all"
+    while IFS= read -r line; do
+        _registry_line_is "$line" "$want" && return 0
+    done < <(list_projects)
+    return 1
+}
+
+# 0 if registry line $1 stands for canonical dir $2: the same path, or a
+# worktree path that resolves to the same project. Lines written before
+# #154 can hold a worktree path; the list shows them as the main project,
+# so removing that project must take them too.
+_registry_line_is() {
+    [[ "$1" == "$2" ]] && return 0
+    [[ "$(project_root_dir "$1")" == "$(project_root_dir "$2")" ]]
 }
 
 # Run "$@" holding the registry lock, when flock exists. Two session starts
@@ -1072,7 +1165,12 @@ _unregister_project_locked() {
     local d="$1" tmp
     project_registered "$d" || return 1
     tmp=$(mktemp "${TOWER_PROJECTS_FILE}.XXXXXX") || return 1
-    if list_projects | grep -vxF -- "$d" >"$tmp" 2>/dev/null || [[ ! -s "$tmp" ]]; then
+    local line ok=1
+    while IFS= read -r line; do
+        _registry_line_is "$line" "$d" && continue
+        printf '%s\n' "$line" >>"$tmp" || ok=0
+    done < <(list_projects)
+    if ((ok)); then
         if mv -f "$tmp" "$TOWER_PROJECTS_FILE"; then
             return 0
         fi
@@ -1086,6 +1184,8 @@ _unregister_project_locked() {
 register_project() {
     local d
     d=$(canon_project_dir "$1") || return 1
+    # Never a worktree path: the list groups it under its repository (#154).
+    d=$(project_root_dir "$d")
     ensure_metadata_dir
     _with_projects_lock _register_project_locked "$d"
 }
@@ -1094,13 +1194,15 @@ register_project() {
 unregister_project() {
     local d
     d=$(canon_project_dir "$1") || return 1
+    # The project a worktree path is listed under is its repository (#154).
+    d=$(project_root_dir "$d")
     _with_projects_lock _unregister_project_locked "$d"
 }
 
-# Project dir of a registered session ("" when unknown): the transcript's cwd
+# Working dir of a registered session ("" when unknown): the transcript's cwd
 # is the authority, with the launch_dir recorded at registration as the
 # fallback for the first seconds before a transcript exists. nav-build's
-# _session_dir is this (it wraps it so the META_* globals stay local there).
+# _session_cwd is this (it wraps it so the META_* globals stay local there).
 #
 # After /clear the live id has no transcript (or an empty one) until the
 # first prompt, and a registration older than launch_dir has nothing else to
@@ -1109,7 +1211,7 @@ unregister_project() {
 # Only for that gap — once the live transcript has a cwd it wins, so a claude
 # relaunched elsewhere in the pane, or a cd between repeated /clears, shows
 # under the old project just until its first prompt.
-session_project_dir() {
+session_cwd_dir() {
     local session_id="$1" jsonl cwd="" claude_id launch_id="${1#tower_}"
     claude_id=$(live_claude_id "$session_id")
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
@@ -1127,6 +1229,15 @@ session_project_dir() {
     echo "$cwd"
 }
 
+# The project a session is listed under: session_cwd_dir, with a worktree
+# replaced by its repository (project_root_dir, #154).
+session_project_dir() {
+    local cwd
+    cwd=$(session_cwd_dir "$1")
+    [[ -n "$cwd" ]] && cwd=$(project_root_dir "$cwd")
+    echo "$cwd"
+}
+
 # Number of registered sessions whose project dir is DIR.
 project_session_count() {
     local want n=0 id
@@ -1134,6 +1245,7 @@ project_session_count() {
         echo 0
         return 0
     }
+    want=$(project_root_dir "$want")
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         [[ "$(session_project_dir "$id")" == "$want" ]] && n=$((n + 1))

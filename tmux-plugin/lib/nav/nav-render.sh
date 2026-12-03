@@ -170,6 +170,13 @@ _compose_group_header() {
     dname="${dname##*/}"
     [[ -z "$dname" ]] && dname="/"
     header="${NAV_C_HEADER}${dname}${NAV_C_NORMAL}"
+    local gone=0
+    if [[ -n "$d" && ! -d "$d" ]]; then
+        # The directory is gone (a removed worktree, a moved repo): say so,
+        # and leave the removal to the user (D, or tower project rm).
+        gone=1
+        header+=" ${NAV_C_ERROR}${ICON_STATE_DEAD}${NAV_C_NORMAL}"
+    fi
     if ((extern > 0)); then
         # Live claude processes here that Tower doesn't manage
         # (forks / sessions started in plain terminals).
@@ -177,6 +184,7 @@ _compose_group_header() {
     fi
     rule_w=$(( $(_content_width) - $(str_display_width "$dname") - 4 ))
     if ((extern > 0)); then rule_w=$((rule_w - 3)); fi
+    if ((gone)); then rule_w=$((rule_w - 2)); fi
     if ((rule_w > 0)); then
         local rule="" k
         for ((k = 0; k < rule_w; k++)); do rule+="─"; done

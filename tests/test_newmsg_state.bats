@@ -33,7 +33,7 @@ _run_nav() {
         set +e
         tput() { case "$1" in cols) echo 80 ;; lines) echo 24 ;; ed) printf "" ;; *) command tput "$@" 2>/dev/null ;; esac; }
         _session_label() { echo "t-${1#tower_}"; }
-        _session_dir() { echo "/proj/demo"; }
+        _session_cwd() { echo "/proj/demo"; }
         mark_session_seen() { :; }
         init_session_seen() { :; }
         count_unregistered_processes_in_dir() { echo 0; }

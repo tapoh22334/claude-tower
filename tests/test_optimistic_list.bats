@@ -322,7 +322,7 @@ _ids() { printf '%s ' "${SESSION_IDS[@]}"; }
 
 @test "seat row: with no dir given, the seat is resolved the way the rebuild resolves it" {
     # n only knows the picker's default; the user may have chosen elsewhere.
-    _session_dir() { echo /p/two; }
+    _session_cwd() { echo /p/two; }
     _remember_session_row tower_new ""
     [ "${SESSION_DIRS[6]}" = "/p/two" ]
     [ "$(_ids)" = "dir:/p/one tower_a tower_b dir:/p/two tower_c tower_d tower_new " ]
@@ -340,7 +340,7 @@ _ids() { printf '%s ' "${SESSION_IDS[@]}"; }
 @test "seat row: the rebuild orders a group by id, so the seat holds when live and dormant rows mix" {
     # A tiny list_all_sessions: tower_b live (first block), tower_a dormant.
     list_all_sessions() { printf 'tower_b:active\ntower_a:dormant\n'; }
-    _session_dir() { echo /p/one; }
+    _session_cwd() { echo /p/one; }
     get_display_state() { echo active; }
     count_unregistered_processes_in_dir() { echo 0; }
     list_live_claude_processes() { :; }

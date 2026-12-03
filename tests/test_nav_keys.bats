@@ -287,7 +287,7 @@ _undefined() { if declare -f "$1" >/dev/null; then return 1; fi; }
     local d="$BATS_TEST_TMPDIR/proj"
     mkdir -p "$d"
     get_caller_cwd() { echo /caller; }
-    _session_dir() { [[ "$1" == tower_a1 ]] && echo "$d"; }
+    _session_cwd() { [[ "$1" == tower_a1 ]] && echo "$d"; }
     set_nav_selected "dir:$d"
     [ "$(_add_default_dir)" = "$d" ]
     set_nav_selected "tower_a1"

@@ -1,0 +1,27 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-03-worktree-group-by-repo.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - issue: 154
+    title: git worktree のセッションを、Navigator でリポジトリ本体のプロジェクトの下に表示する
+    labels: [kind::bug]
+    body: |
+      ## やること
+      `git worktree add ../repo-feature` のように兄弟ディレクトリに worktree を作ると、Navigator はそのセッションを別のプロジェクトとして表示する。グループの単位がセッションの cwd のパスであり、worktree かどうかを判定していないためである。登録簿 projects.list にも worktree のパスが書かれる。
+
+      グループを決める前に、worktree のパスをリポジトリ本体のパスに置き換える。本体は `git rev-parse --git-common-dir` の親ディレクトリとする。worktree のセッションを終える案は、実行中の作業を中断するので採らない。
+
+      利用者が決めたこと:
+      - worktree の行には、worktree であることを表す印を付ける。
+      - ディレクトリが削除されていて本体を求められない登録簿の行は、その状態をプロジェクトの行に表示する。利用者はそれを見て手動で削除する。
+
+      ## 完了条件
+      - [ ] worktree で実行中のセッションが、本体のプロジェクトの下に印付きで表示される
+      - [ ] worktree のパスが登録簿に新しく書かれない。すでにある worktree のパスは、読み込むときに本体のパスに置き換える
+      - [ ] ディレクトリが存在しない登録簿の行は、プロジェクトの行に印が付く
+      - [ ] 再描画のたびに git を実行しない(ディレクトリごとに結果をキャッシュする)
+      - [ ] worktree の行で `a` を押したときの既定のディレクトリは、本体ではなくその worktree のままである
