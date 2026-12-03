@@ -65,6 +65,8 @@ _start_from() {
     TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" set-environment -g CLAUDE_CODE_ENTRYPOINT sdk-cli
     TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" set-environment -g CLAUDE_CODE_CHILD_SESSION 1
     TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" set-environment -g CLAUDE_TOWER_DIR /keep
+    TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" set-environment -g GIT_EDITOR true
+    TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" set-environment -g AI_AGENT claude-code
     _start_from
     [[ "$output" == *"rc=0"* ]]
     local g p
@@ -77,6 +79,26 @@ _start_from() {
     [[ "$p" != *CLAUDE_CODE_ENTRYPOINT=* ]]
     [[ "$p" != *CLAUDE_CODE_CHILD_SESSION=* ]]
     [[ "$p" == *"CLAUDE_TOWER_DIR=/keep"* ]]
+    [[ "$p" != *GIT_EDITOR=* ]]
+    [[ "$p" != *AI_AGENT=* ]]
+}
+
+@test "scrub: Claude's Bash tool variables are dropped along with CLAUDECODE" {
+    _start_from CLAUDECODE=1 GIT_EDITOR=true AI_AGENT=claude-code COREPACK_ENABLE_AUTO_PIN=0
+    [[ "$output" == *"rc=0"* ]]
+    local g
+    g=$(_global_env)
+    [[ "$g" != *GIT_EDITOR=* ]]
+    [[ "$g" != *AI_AGENT=* ]]
+    [[ "$g" != *COREPACK_ENABLE_AUTO_PIN=* ]]
+}
+
+@test "scrub: a user's own GIT_EDITOR, outside Claude, reaches the pane" {
+    _start_from -u CLAUDECODE -u AI_AGENT GIT_EDITOR=vim
+    [[ "$output" == *"rc=0"* ]]
+    local p
+    p=$(_pane_env)
+    [[ "$p" == *"GIT_EDITOR=vim"* ]]
 }
 
 @test "scrub: the user's own variables outside Claude's set still reach the pane" {

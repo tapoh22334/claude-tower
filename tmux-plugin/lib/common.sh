@@ -292,13 +292,20 @@ session_tmux() {
     for v in CLAUDECODE CLAUDE_PID CLAUDE_EFFORT; do
         [[ -n "${!v+x}" ]] && leaked+=("$v")
     done
+    if [[ -n "${CLAUDECODE+x}" ]]; then
+        for v in "${_CLAUDE_BASH_TOOL_VARS[@]}"; do
+            [[ -n "${!v+x}" ]] && leaked+=("$v")
+        done
+    fi
     if ((${#leaked[@]} == 0)); then
         TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
         return
     fi
+    # No exec: bash execs the last command of a subshell by itself, and an
+    # explicit exec would skip a tmux() function a test defines.
     (
         unset "${leaked[@]}"
-        TMUX= exec tmux -L "$TOWER_SESSION_SOCKET" "$@"
+        TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
     )
 }
 
@@ -313,16 +320,36 @@ _is_claude_session_var() {
     return 1
 }
 
+# Variables Claude Code's Bash tool sets for the commands it runs. Under these
+# names a user may have values of their own (GIT_EDITOR above all), so they
+# are dropped only where CLAUDECODE shows they came from Claude. Left in a
+# pane, GIT_EDITOR=true makes `git commit` skip the editor.
+_CLAUDE_BASH_TOOL_VARS=(AI_AGENT GIT_EDITOR COREPACK_ENABLE_AUTO_PIN NoDefaultCurrentDirectoryInExePath)
+
+_is_claude_bash_tool_var() {
+    local v
+    for v in "${_CLAUDE_BASH_TOOL_VARS[@]}"; do
+        [[ "$1" == "$v" ]] && return 0
+    done
+    return 1
+}
+
 # A server started before #165 was fixed may still hold Claude's variables in
 # its global environment; remove them so the next pane starts clean.
 _scrub_session_server_env() {
-    local line name
+    local line name from_claude=""
+    local -a names=()
     while IFS= read -r line; do
-        name="${line%%=*}"
-        name="${name#-}"
-        _is_claude_session_var "$name" || continue
-        session_tmux set-environment -g -u "$name" 2>/dev/null || true
+        [[ "$line" == -* ]] && continue
+        names+=("${line%%=*}")
+        [[ "${line%%=*}" == CLAUDECODE ]] && from_claude=1
     done < <(session_tmux show-environment -g 2>/dev/null)
+    for name in "${names[@]}"; do
+        if _is_claude_session_var "$name" ||
+            { [[ -n "$from_claude" ]] && _is_claude_bash_tool_var "$name"; }; then
+            session_tmux set-environment -g -u "$name" 2>/dev/null || true
+        fi
+    done
     return 0
 }
 
