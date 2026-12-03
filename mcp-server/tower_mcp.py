@@ -273,32 +273,58 @@ def _last_messages(transcript: str, count: int, max_chars: int = 1500) -> list[d
     return list(reversed(out))
 
 
+# User entries the harness writes, not the user: they do not start a turn.
+_NOT_A_PROMPT = ("<task-notification", "<system-reminder")
+
+
+def _is_prompt(entry: dict[str, Any]) -> bool:
+    """A message the user sent: text, a slash command, or an image without words.
+
+    Not a prompt: tool results, meta entries, the compaction summary, and the
+    notifications the harness writes as user entries during a turn.
+    """
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            return False
+        if not content:
+            return False
+    elif not isinstance(content, str) or not content.strip():
+        return False
+    return not _message_text(content).lstrip().startswith(_NOT_A_PROMPT)
+
+
 def _last_reply(transcript: str, max_chars: int) -> tuple[str, bool]:
-    """Claude's text since the last thing the user sent, and whether it was cut.
+    """Claude's text since the user's last prompt, and whether any of it was cut.
 
     A turn's text is spread over several entries between tool calls, so all of
     them are joined. When it is longer than max_chars the end is kept: that is
-    where a turn says what it did and what it is waiting for.
+    where a turn says what it did and what it is waiting for. A prompt sent
+    after the reply (not answered yet) is passed over: the reply before it is
+    still what the session last said.
     """
     parts: list[str] = []
     size = 0
+    cut = False
     for entry in _entries(transcript):
-        said = _said(entry)
-        if not said:
-            continue
-        role, text = said
-        if role == "user":
+        if _is_prompt(entry):
             if parts:
                 break  # the prompt this reply answers
-            continue  # sent after the reply (not answered yet): look further back
-        parts.append(text)
-        size += len(text) + 2
-        if size > max_chars:
+            continue
+        said = _said(entry)
+        if not said or said[0] != "assistant":
+            continue
+        if size >= max_chars:
+            cut = True  # more of the turn than fits
             break
+        parts.append(said[1])
+        size += len(said[1]) + (2 if len(parts) > 1 else 0)
     reply = "\n\n".join(reversed(parts))
-    if len(reply) <= max_chars:
-        return reply, False
-    return "…" + reply[-max_chars:], True
+    if len(reply) > max_chars:
+        reply, cut = reply[-max_chars:], True
+    return ("…" + reply if cut else reply), cut
 
 
 # --- tools --------------------------------------------------------------------
@@ -591,7 +617,9 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
     max_chars: longest last_reply (100 to 20000). A longer one keeps its end,
                starts with "…" and has truncated=true.
     last_reply is Claude's text since the user's last message (not the summary
-    written when the context was compacted). No screen: use read_session for that.
+    written when the context was compacted). For a session that was just sent a
+    message it is still the reply before that message.
+    No screen: use read_session for that.
     A session that cannot be found is listed in errors; the others are still returned.
     """
     if bool(sessions) == bool(attention):
@@ -608,6 +636,8 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
     from concurrent.futures import ThreadPoolExecutor
 
     wanted = list(dict.fromkeys(x.strip() for x in sessions if x.strip()))
+    if not wanted:
+        raise ToolError("sessions is empty")
 
     def by_id(want: str) -> dict[str, Any] | None:
         # One session per id, not the whole list (#184); a name goes to the listing below.

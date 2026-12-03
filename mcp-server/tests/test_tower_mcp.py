@@ -652,3 +652,35 @@ def test_last_reply_reads_a_big_transcript_from_the_end(tmp_path):
 def test_read_sessions_is_a_registered_tool():
     assert tower_mcp.read_sessions in tower_mcp.TOOLS
     assert "read_sessions" in tower_mcp.INSTRUCTIONS
+
+
+def test_last_reply_says_truncated_when_earlier_text_of_the_turn_was_left_out(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [_user("q"), _assistant("EARLY"), _assistant("x" * 99)])
+    reply, cut = tower_mcp._last_reply(t, 100)
+    assert cut is True and reply.startswith("…") and reply.endswith("x" * 99) and len(reply) <= 101
+    t = _write_transcript(tmp_path / "t2.jsonl", [_user("q"), _assistant("EARLY"), _assistant("x" * 100)])
+    assert tower_mcp._last_reply(t, 100) == ("…" + "x" * 100, True)
+
+
+def test_last_reply_stops_at_a_prompt_without_text(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [
+        _user("first"), _assistant("reply to first"),
+        _user([{"type": "image", "source": {}}]), _assistant("reply to image")])
+    assert tower_mcp._last_reply(t, 1500) == ("reply to image", False)
+
+
+def test_last_reply_is_not_cut_by_a_notification_during_the_turn(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [
+        _user("調べて"), _assistant("始めます"),
+        _user("<task-notification>done</task-notification>"), _assistant("終わりました")])
+    assert tower_mcp._last_reply(t, 1500) == ("始めます\n\n終わりました", False)
+
+
+def test_last_reply_passes_over_a_message_not_answered_yet(tmp_path):
+    t = _write_transcript(tmp_path / "t.jsonl", [_user("q"), _assistant("a"), _user("次へ")])
+    assert tower_mcp._last_reply(t, 1500) == ("a", False)
+
+
+def test_read_sessions_with_only_blank_ids_is_an_error(fake_tower):
+    with pytest.raises(ToolError, match="empty"):
+        tower_mcp.read_sessions(sessions=["  "])
