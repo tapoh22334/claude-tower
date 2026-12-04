@@ -172,6 +172,17 @@ teardown() {
     [[ "$(session_tmux capture-pane -p -t "tower_$B")" != *"yes please"* ]]
 }
 
+@test "send: a session held at the folder-trust dialog is refused (#194)" {
+    # Enter there picks the highlighted "No, exit" and quits Claude.
+    session_tmux kill-session -t "tower_$B"
+    session_tmux new-session -d -s "tower_$B" -x 120 -y 30 -c "$WORK" \
+        "cat '${BATS_TEST_DIRNAME}/fixtures/panes/trust-dialog.txt'; exec cat"
+    screen_once_shown "tower_$B" "Esc to cancel" >/dev/null
+    run --separate-stderr "$TOWER" send "$B" "hello"
+    [ "$status" -eq 1 ]
+    [[ "$(session_tmux capture-pane -p -t "tower_$B")" != *"hello"* ]]
+}
+
 @test "send --force: sends even while a prompt is on screen" {
     session_tmux send-keys -t "tower_$B" -l "Do you want to proceed? [y/N]"
     session_tmux send-keys -t "tower_$B" Enter

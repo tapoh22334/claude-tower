@@ -57,7 +57,7 @@ case "$1" in
   delete)
     if [[ "$2" == tower_ccc ]]; then echo "Session does not exist: ccc" >&2; exit 1; fi
     printf '%s\n' "$2" >> {tmp_path}/deleted.txt ;;
-  open) cat > {tmp_path}/prompt.txt; echo tower_new ;;
+  open) cat > {tmp_path}/prompt.txt; echo tower_new; if [[ "$*" == *--wait* ]]; then cat {tmp_path}/open-outcome 2>/dev/null || echo delivered; fi ;;
   done)
     if [[ "$3" == tower_ccc ]]; then echo "Session not registered: tower_ccc" >&2; exit 1; fi
     if [[ "$4" == --clear ]]; then : > {tmp_path}/cleared.txt; else cat > {tmp_path}/done.txt; fi; echo "$3" ;;
@@ -242,9 +242,38 @@ def test_start_session_resolves_a_project_by_session_dir_name(fake_tower, tmp_pa
     data[0]["dir"] = str(proj)
     (fake_tower.dir / "list.json").write_text(json.dumps(data))
     r = tower_mcp.start_session("payments", "テストを直して\x1b")
-    assert r == {"started": True, "id": "tower_new", "dir": str(proj)}
-    assert f"open {proj} --prompt-file -" in fake_tower.log.read_text()
+    assert r == {"started": True, "id": "tower_new", "dir": str(proj), "prompt_delivered": True}
+    assert f"open {proj} --prompt-file - --wait" in fake_tower.log.read_text()
     assert (fake_tower.dir / "prompt.txt").read_text() == "テストを直して"
+
+
+def test_start_session_without_a_prompt_does_not_wait(fake_tower, tmp_path):
+    proj = tmp_path / "p"
+    proj.mkdir()
+    r = tower_mcp.start_session(str(proj))
+    assert r == {"started": True, "id": "tower_new", "dir": str(proj)}
+    assert "--wait" not in fake_tower.log.read_text()
+
+
+def test_start_session_held_at_a_start_up_dialog_says_the_prompt_was_not_sent(fake_tower, tmp_path):
+    # #194: Claude stopped at the folder-trust dialog; the caller must learn
+    # the prompt did not go in, and that the session needs the user.
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (fake_tower.dir / "open-outcome").write_text("needs_approval\n")
+    r = tower_mcp.start_session(str(proj), "hello")
+    assert r["started"] is True and r["prompt_delivered"] is False
+    assert r["attention"] == "needs_approval"
+    assert "trust" in r["note"]
+
+
+def test_start_session_unconfirmed_prompt_is_not_reported_delivered(fake_tower, tmp_path):
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (fake_tower.dir / "open-outcome").write_text("timeout\n")
+    r = tower_mcp.start_session(str(proj), "hello")
+    assert r["prompt_delivered"] is False
+    assert "read_session" in r["note"]
 
 
 def test_start_session_unknown_project_is_a_tool_error(fake_tower, tmp_path, monkeypatch):

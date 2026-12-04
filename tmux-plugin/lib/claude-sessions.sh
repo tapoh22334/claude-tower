@@ -836,6 +836,14 @@ classify_pane_wait() {
         echo ""
         return 0
     fi
+    # The folder-trust dialog (#194) has no numbers and its cursor starts
+    # on "No, exit", so the choice test below does not see it. Its own
+    # matcher wants whole choice lines and its footer at the bottom, so a
+    # reply quoting the dialog is not taken for it.
+    if pane_shows_trust_dialog "$text"; then
+        echo "permission"
+        return 0
+    fi
     if grep -q '^────────' <<<"$text"; then
         # Every line after the last rule.
         below=$(awk '/^────────/ { n = 0; next } { b[++n] = $0 }

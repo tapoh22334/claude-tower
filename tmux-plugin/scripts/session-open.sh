@@ -3,7 +3,12 @@
 # in the background, optionally with an initial prompt
 # (value/001-tower-session-cli, UC2).
 #
-#   tower open <dir> [--prompt <text> | --prompt-file <path|->]
+#   tower open <dir> [--prompt <text> | --prompt-file <path|->] [--wait]
+#
+# --wait (with a prompt): after the id, print a second line once it is known
+# whether Claude took the prompt (#194): "delivered", "needs_approval" (a
+# start-up dialog such as the folder-trust question is waiting for a person)
+# or "timeout".
 #
 # The prompt is written to a file the program reads at start, so a summary
 # with quotes or newlines is never shell-quoted. The session this is run
@@ -21,13 +26,14 @@ set +e
 
 usage() {
     cat >&2 <<'EOF'
-Usage: tower open <dir> [--prompt <text> | --prompt-file <path|->]
+Usage: tower open <dir> [--prompt <text> | --prompt-file <path|->] [--wait]
 EOF
 }
 
 DIR=""
 PROMPT=""
 PROMPT_FILE=""
+WAIT=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --prompt)
@@ -45,6 +51,9 @@ while [[ $# -gt 0 ]]; do
             fi
             PROMPT_FILE="$2"
             shift
+            ;;
+        --wait)
+            WAIT=1
             ;;
         -h | --help)
             usage
@@ -84,4 +93,8 @@ if [[ ! -d "${DIR/#\~/$HOME}" ]]; then
 fi
 
 PROMPT_TMP=$(prompt_to_file "$PROMPT" "$PROMPT_FILE") || exit 1
-open_session_in_dir "$DIR" "$PROMPT_TMP" || exit 1
+ID=$(open_session_in_dir "$DIR" "$PROMPT_TMP") || exit 1
+echo "$ID"
+if ((WAIT)) && [[ -n "$PROMPT_TMP" ]]; then
+    await_first_prompt "$ID" "$(cd -P -- "${DIR/#\~/$HOME}" && pwd -P)"
+fi
