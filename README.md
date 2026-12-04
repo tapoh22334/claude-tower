@@ -55,6 +55,15 @@ git clone https://github.com/tapoh22334/claude-tower ~/.tmux/plugins/claude-towe
 run-shell ~/.tmux/plugins/claude-tower/tmux-plugin/claude-tower.tmux
 ```
 
+Then put the `tower` command on your PATH:
+
+```bash
+make -C ~/.tmux/plugins/claude-tower install   # ~/.local/bin/tower; BINDIR=... to change
+```
+
+It is a symlink to the installed plugin's `tmux-plugin/scripts/tower.sh`, and
+`make update` relinks it, so a pull that moves the CLI cannot leave it dangling.
+
 ## Usage
 
 `prefix + t` opens the Navigator. `j`/`k` moves, `Enter` (or `i`) types into the
@@ -194,7 +203,7 @@ The header is a row: `j`/`k` stop on it, the right pane shows the project
 and `D` drops an empty project from the list (`tower project rm <dir>` does
 the same from a shell). The directory itself is never touched.
 
-`tower` lives at `tmux-plugin/scripts/tower`. Removing a session only drops
+`tower` lives at `tmux-plugin/scripts/tower.sh` (`make install` links it onto PATH). Removing a session only drops
 Tower's registry entry — the transcript survives, so `a` can re-add it.
 
 ## Configuration
@@ -249,7 +258,7 @@ destroys anything, and why a session started outside Tower can be adopted.
 
 ```bash
 make status    # servers, sessions, state files
-make update    # pull the installed plugin and restart Navigator
+make update    # pull the installed plugin, relink tower, restart Navigator
 make reset     # last resort — kills every running Claude session
 ```
 
