@@ -1,0 +1,21 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-nav-trust-row.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: nav-trust-row
+    issue: 197
+    title: フォルダの信頼確認で停止しているセッションを、Navigator の行で承認待ちとして示す
+    labels: [kind::bug]
+    body: |
+      ## やること
+      #194 で、フォルダの信頼確認で停止しているセッションを attention では `needs_approval` と判定するようにした。しかし Navigator の行は、トランスクリプトが作成されるまで `◐ … — starting…` のまま表示する(`tmux-plugin/lib/nav/nav-build.sh` の `starting`)。そのため、`~/working` の外で起動したセッションが利用者の操作を待っていても、行からは判別できない。
+
+      `starting` の行でも、信頼確認が画面に表示されていれば承認待ちの表示にする。
+
+      ## 完了条件
+      - [ ] 信頼確認で停止している `starting` のセッションの行が、承認待ちとして表示される
+      - [ ] 信頼確認のない `starting` の行の表示は変わらない

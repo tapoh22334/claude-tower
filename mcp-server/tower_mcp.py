@@ -87,6 +87,8 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - restore_sessions starts dormant sessions again (one, several, or all).
 - start_session starts a new session in a project directory, optionally with
   a first prompt. Say which project you resolved before starting it.
+  If prompt_delivered is false, the prompt did not go in: with attention
+  needs_approval, Claude is waiting at its folder-trust dialog; tell the user.
 - send_to_session types a message into a running session and submits it.
   Text starting with "/" runs that slash command or skill there. Confirm the
   target session and the message with the user before sending.
@@ -538,15 +540,26 @@ def start_session(project: str, prompt: str = "") -> dict[str, Any]:
     """Start a new Claude session in a project directory, with an optional first prompt.
 
     project: a directory path, a name under ~/working, or the directory name of an existing session.
+    With a prompt, prompt_delivered says whether Claude took it. False with attention needs_approval
+    means a start-up dialog (folder trust) is waiting for the user and the prompt is not sent yet.
     """
     directory = _project_dir(project)
-    args = ["open", directory]
-    stdin = None
-    if prompt.strip():
-        args += ["--prompt-file", "-"]
-        stdin = _typeable(prompt)
-    session_id = _tower(*args, stdin=stdin).strip()
-    return {"started": True, "id": session_id, "dir": directory}
+    if not prompt.strip():
+        session_id = _tower("open", directory).strip()
+        return {"started": True, "id": session_id, "dir": directory}
+    # --wait: Claude can stop at a start-up dialog before it takes the prompt
+    # (the folder-trust question, #194); the caller must not think it went in.
+    out = _tower("open", directory, "--prompt-file", "-", "--wait", stdin=_typeable(prompt)).split()
+    session_id, outcome = out[0], (out[1] if len(out) > 1 else "timeout")
+    result = {"started": True, "id": session_id, "dir": directory, "prompt_delivered": outcome == "delivered"}
+    if outcome == "needs_approval":
+        result["attention"] = "needs_approval"
+        result["note"] = ("Claude is waiting at its folder-trust dialog (Tower answers it by itself only inside "
+                          "CLAUDE_TOWER_TRUST_DIRS, default ~/working); the prompt has not been sent. "
+                          "Once the user answers it in the session, Claude takes the prompt.")
+    elif outcome != "delivered":
+        result["note"] = "Claude had not taken the prompt yet when Tower stopped waiting; check with read_session."
+    return result
 
 
 # Nothing runs in these, so removing one loses nothing (#182).

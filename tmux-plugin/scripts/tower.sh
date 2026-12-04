@@ -79,6 +79,8 @@ Commands:
     DIR           Project directory
     --prompt TEXT        First prompt for the new session
     --prompt-file PATH   First prompt from a file (- = stdin)
+    --wait               With a prompt: also print delivered, needs_approval
+                         (a start-up dialog waits for you) or timeout
   project new   Create DIR under ~/working, git init, start its first session
     NAME          Project name (one path component)
     --in PARENT   Parent directory instead of ~/working

@@ -1,0 +1,32 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-trust-dialog.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: trust-dialog
+    issue: 194
+    title: 新しいセッションがフォルダの信頼確認で停止せずに、最初の指示を受け取れるようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      MCP の `start_session` で `~/working/ways-of-working` にセッションを起動すると、Claude Code のフォルダ信頼の確認画面(「Yes, I trust this folder」と「No, exit」の選択)で停止し、最初の指示が入力されなかった。この間、attention は `needs_reply` と表示され、承認待ちとして検知されなかった。`send_to_session` で送ったメッセージも届かなかった。
+
+      原因は 2 つある。
+      - Claude Code 2.1.336 は、親のフォルダの信頼をさかのぼって調べる範囲を、git リポジトリのルートまでに限っている。`~/working` は信頼済みだが、その下の git リポジトリには引き継がれない。
+      - 確認画面の選択肢には番号が付かず、既定の選択は「No, exit」である。tower の判定(`classify_pane_wait`)は番号付きの選択肢しか承認待ちと見なさないため、`needs_reply` になった。起動直後の `starting` の間は、画面の内容を調べずに `working` と判定していた。
+
+      信頼してよい範囲のフォルダでは、tower が確認画面に答えて起動を進める。範囲の外のフォルダでは、確認画面を承認待ちとして示し、`start_session` の結果で最初の指示が入力されなかったことを返す。
+
+      ## 設計判断
+      - **確認画面には、tower が画面上で「Yes, I trust this folder」を選んで答える。`~/.claude.json` は書き換えない。** `~/.claude.json` は起動中のすべての Claude プロセスが書き換えるため、外部から書き込むと競合する。信頼の判定規則(どの階層の `hasTrustDialogAccepted` を見るか)は版ごとに変わる。この版でも変わった。画面で答えれば、記録は Claude 自身が書く。
+      - **自動で信頼する範囲は、既定では `~/working` の下に限る。** 利用者が自分で作り、手元に置いているリポジトリの保存場所だからである。home 自体は含めない。ほかの場所は環境変数 `CLAUDE_TOWER_TRUST_DIRS`(`:` 区切り)で追加できる。空にすると自動の信頼を無効にする。範囲はシンボリックリンクと `..` を解決したあとのパスで判定する。
+      - **確認画面は承認待ち(`needs_approval`)として判定する。** そのため、`send_to_session` は `force` なしでは送らない。送った文字の Enter が「No, exit」を選んで Claude を終了させることを防ぐ。
+
+      ## 完了条件
+      - [ ] 範囲内の、まだ信頼していないフォルダで `tower open`・`start_session` を使うと、確認画面で停止せずに最初の指示が入力される
+      - [ ] 範囲外のフォルダでは確認画面が残り、attention が `needs_approval` になり、`start_session` の結果で最初の指示が入力されていないことがわかる
+      - [ ] 上の振る舞いを bats と `mcp-server/tests` で確認する
+      - [ ] 稼働中の tower に反映し、まだ信頼していない新しいフォルダで `start_session` が最初の指示を届けることを確認する

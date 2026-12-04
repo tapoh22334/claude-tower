@@ -40,7 +40,18 @@ session_attention() {
             return 0
             ;;
         starting)
-            ATTENTION=working
+            # Before its transcript exists Claude can be held at the
+            # folder-trust dialog (#194), which is waiting on a person.
+            if [[ -n "${3+set}" ]]; then
+                text="$3"
+            else
+                text=$(session_tmux capture-pane -t "=${session_id}:^" -p 2>/dev/null) || text=""
+            fi
+            if pane_shows_trust_dialog "$text"; then
+                ATTENTION=needs_approval
+            else
+                ATTENTION=working
+            fi
             return 0
             ;;
     esac

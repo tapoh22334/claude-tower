@@ -2099,8 +2099,11 @@ start_claude_session() {
         (
             trap '' HUP
             set +e
-            _type_claude_command "$session_id" "$claude_cmd" ||
+            if _type_claude_command "$session_id" "$claude_cmd"; then
+                watch_trust_dialog "$session_id" "$working_dir" || true
+            else
                 _log_to_file "WARN" "Could not type claude into $session_id"
+            fi
         ) </dev/null >/dev/null 2>&1 &
         disown 2>/dev/null || true
     else
@@ -2108,6 +2111,14 @@ start_claude_session() {
         # several ids) runs this with set -e off, and a failed type would
         # otherwise be reported as started.
         _type_claude_command "$session_id" "$claude_cmd" || return 1
+        # Answer the folder-trust dialog in the background (#194): a restore
+        # of many sessions should not wait on each one's start-up screen.
+        (
+            trap '' HUP
+            set +e
+            watch_trust_dialog "$session_id" "$working_dir"
+        ) </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
     fi
 
     handle_success "Session started: ${claude_id:0:7}"
@@ -2333,3 +2344,5 @@ nav_read_key() {
 source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
 # shellcheck source=session-attention.sh
 source "${BASH_SOURCE[0]%/*}/session-attention.sh"
+# shellcheck source=trust-dialog.sh
+source "${BASH_SOURCE[0]%/*}/trust-dialog.sh"
