@@ -142,7 +142,7 @@ sleep "${CLAUDE_TOWER_SEND_ENTER_DELAY:-0.3}"
 # The typed text is on screen too, and may itself read like a prompt ("do
 # you want ..."), so it is taken out before the screen is classified.
 if ((!FORCE)); then
-    screen=$(session_tmux capture-pane -t "$target" -p 2>/dev/null | grep -v '^$' | tail -n 8)
+    screen=$(session_tmux capture-pane -t "$target" -p 2>/dev/null | grep -v '^$') || screen=
     first_line="${TEXT%%$'\n'*}"
     [[ -n "${first_line//[[:space:]]/}" ]] && screen="${screen//"$first_line"/}"
     wait_kind=$(classify_pane_wait "$screen")

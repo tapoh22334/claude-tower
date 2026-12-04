@@ -29,11 +29,18 @@ teardown() {
     [ "$output" = "permission" ]
 }
 
-# The tail callers hand over: blank lines dropped, last 8 kept.
-_tail() { grep -v '^$' "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt" | tail -n 8; }
+# The screen as callers hand it over: blank lines dropped.
+_tail() { grep -v '^$' "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt"; }
 
 @test "classify_pane_wait: a real permission prompt is a permission wait" {
     run classify_pane_wait "$(_tail permission-prompt)"
+    [ "$output" = "permission" ]
+}
+
+@test "classify_pane_wait: a prompt whose choices wrap past the last 8 lines is still a permission wait (#195)" {
+    # A narrow pane wraps long choices; the "❯ 1." cursor ends up well above
+    # the bottom of the screen.
+    run classify_pane_wait "$(_tail permission-prompt | sed 's/^   \([234]\)\. \(.*\)/   \1. \2\n      (wrapped)\n      (wrapped)/')"
     [ "$output" = "permission" ]
 }
 

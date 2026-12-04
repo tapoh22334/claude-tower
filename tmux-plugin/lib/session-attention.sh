@@ -71,11 +71,12 @@ session_attention() {
         ATTENTION=working
         return 0
     fi
-    local tail_text
-    # || true: an empty screen has no line for grep to keep, and callers run
-    # under set -e with pipefail.
-    tail_text=$(grep -v '^$' <<<"$text" | tail -n 8) || true
-    case "$(classify_pane_wait "$tail_text")" in
+    local screen
+    # The whole screen, not its tail: a prompt's choices can wrap above the
+    # last 8 lines (#195). || true: an empty screen has no line for grep to
+    # keep, and callers run under set -e with pipefail.
+    screen=$(grep -v '^$' <<<"$text") || true
+    case "$(classify_pane_wait "$screen")" in
         permission | question)
             ATTENTION=needs_approval
             return 0

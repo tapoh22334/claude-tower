@@ -57,6 +57,12 @@ _pane() { cat "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt"; }
     [ "$ATTENTION" = needs_approval ]
 }
 
+@test "attention: a permission prompt whose choices wrap above the last 8 lines is needs_approval (#195)" {
+    session_attention "tower_$UUID" active "$(_pane permission-prompt |
+        sed 's/^   \([234]\)\. \(.*\)/   \1. \2\n      (wrapped)\n      (wrapped)/')"
+    [ "$ATTENTION" = needs_approval ]
+}
+
 @test "attention: a numbered question is needs_approval" {
     session_attention "tower_$UUID" active "Which one?
 ❯ 1. The first

@@ -808,36 +808,46 @@ is_claude_process_alive() {
 # it (capture-pane needs a live tmux server). Empty when uncapturable.
 capture_pane_signature() {
     local session_id="$1"
-    session_tmux capture-pane -t "${session_id}:^" -p 2>/dev/null | grep -v '^$' | tail -n 8 || true
+    session_tmux capture-pane -t "${session_id}:^" -p 2>/dev/null | grep -v '^$' || true
 }
 
-# Classify a chunk of pane text into a wait kind, or empty if the pane
-# shows work in progress. Signatures verified against live Claude panes
-# (tests/fixtures/panes).
+# Classify a pane's text into a wait kind, or empty if the pane shows work
+# in progress. Pass the whole screen: a prompt whose choices wrap can push
+# its "❯ 1." cursor far above the last few lines. Signatures verified
+# against live Claude panes (tests/fixtures/panes).
 #   working (esc to interrupt)            -> "" (not waiting)
 #   a choice to pick + "Do you want" etc. -> permission
 #   a choice to pick ("❯ 1." or [y/N])    -> question
 #   otherwise                             -> input (finished, awaiting a prompt)
-# Only the text below the last full rule (─) counts. At rest Claude draws its
+# Choices count only below the last full rule (─). At rest Claude draws its
 # input box between two rules, so below them sits only the status line;
-# Claude's reply and the user's own messages are above. A prompt replaces the
-# input box and lists its choices under its own top rule. Without this, a
-# reply that merely asked "do you want …?" read as a permission prompt and
-# tower send refused to answer it (#195).
+# Claude's reply, the user's messages and a draft in the box are above. A
+# prompt replaces the input box and lists its choices under its own top
+# rule. Reading the whole bottom of the screen, a reply that merely asked
+# "do you want …?" passed for a permission prompt and tower send refused to
+# answer it (#195). With no rule on screen, the last 8 lines stand in.
 classify_pane_wait() {
-    local text="$1" below
-    if printf '%s' "$text" | grep -qiE 'esc to interrupt|to interrupt\)'; then
+    local text="$1" last below
+    # Here-strings, not printf | grep -q: under pipefail grep -q quitting
+    # early can SIGPIPE the writer and fail the test at random.
+    # || true: an empty screen has no line for tail to keep.
+    last=$(tail -n 8 <<<"$text") || true
+    if grep -qiE 'esc to interrupt|to interrupt\)' <<<"$last"; then
         echo ""
         return 0
     fi
-    # awk prints every line after the last rule (all of it when there is none).
-    below=$(printf '%s\n' "$text" | awk '/^────────/ { n = 0; next } { b[++n] = $0 }
-        END { for (i = 1; i <= n; i++) print b[i] }')
-    if ! printf '%s' "$below" | grep -qiE '❯ ?[0-9]+\.|\[y/n\]'; then
+    if grep -q '^────────' <<<"$text"; then
+        # Every line after the last rule.
+        below=$(awk '/^────────/ { n = 0; next } { b[++n] = $0 }
+            END { for (i = 1; i <= n; i++) print b[i] }' <<<"$text")
+    else
+        below=$last
+    fi
+    if ! grep -qiE '❯ ?[0-9]+\.|\[y/n\]' <<<"$below"; then
         echo "input"
         return 0
     fi
-    if printf '%s' "$below" | grep -qiE '\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?'; then
+    if grep -qiE '\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?' <<<"$below"; then
         echo "permission"
         return 0
     fi
