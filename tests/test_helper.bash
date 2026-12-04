@@ -37,10 +37,13 @@ export CLAUDE_TOWER_QUICK_CMD_DIR="${CLAUDE_TOWER_TEST_ROOT}/quick"
 export CLAUDE_TOWER_SESSION_SOCKET="${CLAUDE_TOWER_SESSION_SOCKET:-tower-test-${CLAUDE_TOWER_TEST_RUN_ID##*/}}"
 export CLAUDE_TOWER_NAV_SOCKET="${CLAUDE_TOWER_NAV_SOCKET:-tower-test-nav-${CLAUDE_TOWER_TEST_RUN_ID##*/}}"
 export CLAUDE_TOWER_PROGRAM="${CLAUDE_TOWER_PROGRAM:-sleep 30}"
-# A shell inside a session Tower restored inherits TOWER_START_DETACH from
-# the restore; left set, every start under test types in the background and
-# the tests that read what was typed see nothing.
-unset TOWER_START_DETACH
+# Drop every TOWER_* the caller brought. A shell inside a session Tower
+# restored inherited TOWER_START_DETACH and TOWER_NAV_PANE from the restore;
+# left set, every start under test typed in the background and the tests
+# that read what was typed saw nothing (#167). CI has none of these, so the
+# suite starts from none of them too. Tests that need one set it themselves.
+# shellcheck disable=SC2046
+unset $(compgen -v TOWER_)
 
 # Pin the terminal geometry every test sees.
 #
