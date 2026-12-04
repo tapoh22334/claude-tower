@@ -27,7 +27,17 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# `make install` puts a symlink to this file on PATH (~/.local/bin/tower), so
+# follow links to the real file before looking for ../lib and the sibling
+# scripts; dirname of the link would be ~/.local/bin.
+_tower_src="${BASH_SOURCE[0]}"
+while [[ -L "$_tower_src" ]]; do
+    _tower_dir="$(cd -P "$(dirname "$_tower_src")" && pwd)"
+    _tower_src="$(readlink "$_tower_src")"
+    [[ "$_tower_src" == /* ]] || _tower_src="$_tower_dir/$_tower_src"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$_tower_src")" && pwd)"
+unset _tower_src _tower_dir
 TOWER_SCRIPT_NAME="tower.sh"
 
 # shellcheck source=../lib/common.sh
@@ -75,7 +85,7 @@ Commands:
     --prompt / --prompt-file  as for open
   project rm    Remove a project from the Navigator list (no sessions there)
     DIR           Project directory; the directory itself is untouched
-  delete        Delete session
+  delete (rm)   Delete session
     SESSION_ID    Session to delete
     --force       Skip confirmation
   restore       Restore dormant sessions (a menu when no id is given)
@@ -173,7 +183,7 @@ main() {
                     ;;
             esac
             ;;
-        delete)
+        delete | rm | remove)
             shift
             "$SCRIPT_DIR/session-delete.sh" "$@"
             ;;

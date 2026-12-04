@@ -1,0 +1,26 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-tower-install.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: tower-install
+    issue: 190
+    title: tower コマンドを make install で PATH に配置し、構成が変わってもリンクが切れないようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      `tower` コマンドを PATH に配置する手順をリポジトリに用意する。構成が変わってもリンクが切れないようにする。
+
+      flooding のセッションで、`~/.local/bin/tower` のリンク切れが見つかった。リンク先の `tmux-plugin/bin/tower` は、git の履歴に一度も存在しない。README は `tower add` などの使い方を説明しているが、`tower` を PATH に配置する手順を記載していない。そのため、リンクは手作業で張られ、誤ったパスを指していた。
+
+      また、CLI のエントリポイントが 2 つある。`scripts/tower` は add と rm しか実装していない古い CLI で、実際の CLI は `scripts/tower.sh` である。さらに `tower.sh` はシンボリックリンクを解決せずに `SCRIPT_DIR` を求めるため、リンク経由で実行すると `lib/common.sh` を読み込めない。
+
+      ## 完了条件
+      - [ ] `make install` が `~/.local/bin/tower` を、導入済みのプラグインの CLI へのリンクとして張る。リンク先がなければ失敗する
+      - [ ] `make update` も同じリンクを張り直す
+      - [ ] シンボリックリンク経由で `tower help` と `tower list` が動作する(テストで検証する)
+      - [ ] エントリポイントを 1 つにする。README の `tower rm` も動作する
+      - [ ] README に `make install` を記載する

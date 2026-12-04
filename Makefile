@@ -1,7 +1,7 @@
 # Claude Tower - Development Makefile
 # Usage: make <target>
 
-.PHONY: help lint lint-fix format format-fix test test-docker clean reload reset update status
+.PHONY: help lint lint-fix format format-fix test test-docker clean reload reset install update status
 
 # Default target
 help:
@@ -10,7 +10,8 @@ help:
 	@echo "  Development:"
 	@echo "    make reload     - Reload tmux plugin"
 	@echo "    make reset      - Kill Navigator, clear caches, reload"
-	@echo "    make update     - Pull installed plugin from origin/main + kill Navigator"
+	@echo "    make install    - Link the tower CLI into ~/.local/bin (BINDIR=...)"
+	@echo "    make update     - Pull installed plugin + relink tower + kill Navigator"
 	@echo "    make status     - Show servers, sessions, state files"
 	@echo ""
 	@echo "  Linting & Formatting:"
@@ -142,9 +143,27 @@ reset:
 # GitHub remote; the TPM checkout under ~/.tmux/plugins/claude-tower is a
 # separate clone that must be pulled. Override PLUGIN_DIR if installed elsewhere.
 PLUGIN_DIR ?= $(HOME)/.tmux/plugins/claude-tower
+
+# Put the `tower` CLI on PATH as a symlink to the INSTALLED plugin's entry
+# point. TOWER_CLI is the one place that names that file: if it moves, this
+# target fails loudly instead of leaving a dangling link, and `make update`
+# relinks on every pull. A link that was hand-made to a path that never
+# existed (tmux-plugin/bin/tower, #190) is what this replaces.
+BINDIR ?= $(HOME)/.local/bin
+TOWER_CLI := tmux-plugin/scripts/tower.sh
+install:
+	@test -x "$(PLUGIN_DIR)/$(TOWER_CLI)" || { \
+		echo "Error: $(PLUGIN_DIR)/$(TOWER_CLI) not found or not executable (set PLUGIN_DIR)" >&2; exit 1; }
+	@mkdir -p "$(BINDIR)"
+	@ln -sfn "$(PLUGIN_DIR)/$(TOWER_CLI)" "$(BINDIR)/tower"
+	@"$(BINDIR)/tower" help >/dev/null || { echo "Error: $(BINDIR)/tower does not run" >&2; exit 1; }
+	@echo "✓ $(BINDIR)/tower -> $(PLUGIN_DIR)/$(TOWER_CLI)"
+
 update:
 	@echo "=== Pulling installed plugin: $(PLUGIN_DIR) ==="
 	@git -C "$(PLUGIN_DIR)" pull --ff-only origin main
+	@echo "=== Linking tower CLI ==="
+	@$(MAKE) --no-print-directory install PLUGIN_DIR="$(PLUGIN_DIR)"
 	@echo "=== Killing Navigator server (reopen with prefix + t) ==="
 	@tmux -L claude-tower kill-server 2>/dev/null && echo "✓ Navigator killed" || echo "  (not running)"
 	@echo "=== Done — press prefix + t to relaunch ==="
