@@ -2100,10 +2100,9 @@ start_claude_session() {
             trap '' HUP
             set +e
             if _type_claude_command "$session_id" "$claude_cmd"; then
-                watch_trust_dialog "$session_id" "$working_dir" || true
-            else
-                _log_to_file "WARN" "Could not type claude into $session_id"
+                exec "$TOWER_TRUST_WATCH" "$session_id" "$working_dir"
             fi
+            _log_to_file "WARN" "Could not type claude into $session_id"
         ) </dev/null >/dev/null 2>&1 &
         disown 2>/dev/null || true
     else
@@ -2113,11 +2112,9 @@ start_claude_session() {
         _type_claude_command "$session_id" "$claude_cmd" || return 1
         # Answer the folder-trust dialog in the background (#194): a restore
         # of many sessions should not wait on each one's start-up screen.
-        (
-            trap '' HUP
-            set +e
-            watch_trust_dialog "$session_id" "$working_dir"
-        ) </dev/null >/dev/null 2>&1 &
+        # exec, not a subshell: see trust-watch.sh for the descriptor it
+        # would otherwise hold open.
+        (exec "$TOWER_TRUST_WATCH" "$session_id" "$working_dir") </dev/null >/dev/null 2>&1 &
         disown 2>/dev/null || true
     fi
 
@@ -2346,3 +2343,4 @@ source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
 source "${BASH_SOURCE[0]%/*}/session-attention.sh"
 # shellcheck source=trust-dialog.sh
 source "${BASH_SOURCE[0]%/*}/trust-dialog.sh"
+TOWER_TRUST_WATCH="$(cd "${BASH_SOURCE[0]%/*}/../scripts" && pwd)/trust-watch.sh"
