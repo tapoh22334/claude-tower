@@ -286,10 +286,12 @@ nav_tmux() {
 # "SDK child session" (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT=sdk-cli, ...), and
 # every claude Tower started afterwards withheld the Artifact tool (#165).
 # So Claude's own session variables never reach the tmux process.
+# Tower's control variables (_TOWER_CONTROL_VARS) are kept out the same way
+# (#167).
 session_tmux() {
     local -a leaked=("${!CLAUDE_CODE_@}")
     local v
-    for v in CLAUDECODE CLAUDE_PID CLAUDE_EFFORT; do
+    for v in CLAUDECODE CLAUDE_PID CLAUDE_EFFORT "${_TOWER_CONTROL_VARS[@]}"; do
         [[ -n "${!v+x}" ]] && leaked+=("$v")
     done
     if [[ -n "${CLAUDECODE+x}" ]]; then
@@ -326,6 +328,24 @@ _is_claude_session_var() {
 # pane, GIT_EDITOR=true makes `git commit` skip the editor.
 _CLAUDE_BASH_TOOL_VARS=(AI_AGENT GIT_EDITOR COREPACK_ENABLE_AUTO_PIN NoDefaultCurrentDirectoryInExePath)
 
+# Variables Tower sets to instruct one child script (start detached, which
+# pane is the Navigator, stay quiet, the terminal size, ...). Each one is an
+# instruction for that call only. Left in the session server's global
+# environment, it reached every pane, so `tower` and the test suite run inside
+# a session started detached without being asked (#167). The user's own
+# settings under the TOWER_ prefix (TOWER_FINDER, TOWER_PROJECTS_DIR, ...)
+# are not among them.
+_TOWER_CONTROL_VARS=(TOWER_START_DETACH TOWER_NAV_PANE TOWER_QUIET_ERRORS
+    TOWER_ADD_DEFAULT_DIR TOWER_TERM_COLS TOWER_TERM_LINES TOWER_TTY)
+
+_is_tower_control_var() {
+    local v
+    for v in "${_TOWER_CONTROL_VARS[@]}"; do
+        [[ "$1" == "$v" ]] && return 0
+    done
+    return 1
+}
+
 _is_claude_bash_tool_var() {
     local v
     for v in "${_CLAUDE_BASH_TOOL_VARS[@]}"; do
@@ -334,8 +354,9 @@ _is_claude_bash_tool_var() {
     return 1
 }
 
-# A server started before #165 was fixed may still hold Claude's variables in
-# its global environment; remove them so the next pane starts clean.
+# A server started before #165 / #167 were fixed may still hold Claude's or
+# Tower's control variables in its global environment; remove them so the
+# next pane starts clean.
 _scrub_session_server_env() {
     local line name from_claude=""
     local -a names=()
@@ -345,7 +366,7 @@ _scrub_session_server_env() {
         [[ "${line%%=*}" == CLAUDECODE ]] && from_claude=1
     done < <(session_tmux show-environment -g 2>/dev/null)
     for name in "${names[@]}"; do
-        if _is_claude_session_var "$name" ||
+        if _is_claude_session_var "$name" || _is_tower_control_var "$name" ||
             { [[ -n "$from_claude" ]] && _is_claude_bash_tool_var "$name"; }; then
             session_tmux set-environment -g -u "$name" 2>/dev/null || true
         fi
