@@ -233,7 +233,7 @@ _wrapped_rows() {
 # footer is one of a handful of fixed strings, so the memo stays small; it is
 # dropped wholesale if it ever grows.
 NAV_WRAPPED_ROWS=1
-declare -A _NAV_WRAP_MEMO=()
+declare -gA _NAV_WRAP_MEMO=()
 _wrapped_rows_into() {
     local cols="${2:-80}" w key
     ((cols < 1)) && cols=1

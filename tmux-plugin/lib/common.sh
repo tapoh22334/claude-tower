@@ -456,7 +456,10 @@ view_selection_moving() {
     read -r t <"$f" 2>/dev/null || return 1
     [[ "$t" =~ ^[0-9]+$ ]] && ((t > 0)) || return 1
     _nav_now_us || return 1
-    ((NAV_NOW_US - t < NAV_MOVE_SETTLE_US))
+    # EPOCHREALTIME is the wall clock. If it steps back, a moved-at time
+    # in the future counts as at rest rather than holding the card until
+    # the clock catches up.
+    ((NAV_NOW_US >= t && NAV_NOW_US - t < NAV_MOVE_SETTLE_US))
 }
 
 # Detach the view's nested client, so its loop stops showing the session and
@@ -486,7 +489,8 @@ nav_settle_view() {
         nav_redirect_view
         return 0
     done < <(session_tmux list-clients -F '#{client_tty} #{client_session}' 2>/dev/null)
-    return 0
+    # No client: the view shows a card, or an attach is still connecting.
+    return 1
 }
 
 # Point the Navigator's view pane at the currently selected session.

@@ -83,9 +83,11 @@ NAV_PENDING_KEY=""
 _drain_moves() {
     local idx="$1" c=""
     NAV_NEW_INDEX="$idx"
-    while IFS= read -rsn1 -t 0 2>/dev/null; do
-        c=""
-        IFS= read -rsn1 -t 0.01 c 2>/dev/null || break
+    # A short timeout, not `read -t 0`: the list's terminal stays in
+    # canonical mode (only echo is off), and `-t 0` reports nothing to read
+    # there until a newline arrives. A timed `-n1` read switches the terminal
+    # to non-canonical for its duration, so it sees the queued keys.
+    while c="" && IFS= read -rsn1 -t 0.002 c 2>/dev/null; do
         case "$c" in
             j) move_selection down "$NAV_NEW_INDEX" >/dev/null ;;
             k) move_selection up "$NAV_NEW_INDEX" >/dev/null ;;
@@ -173,8 +175,8 @@ main_loop() {
     nav_install_signal_traps 'nav_echo_on; printf "\033[?25h" 2>/dev/null || true' navigator-list.sh
     nav_echo_off
     # The frame reads the terminal size from a cache (#205); a resize marks
-    # it stale, and the read it interrupts returns so the next frame is drawn
-    # at the new size straight away.
+    # it stale. The trap does not cut the key read short, so the new size is
+    # drawn at the next key or tick, at most TICK_INTERVAL later.
     trap '_nav_term_size_stale' WINCH
 
     # Take ownership of the shared state files. The newest list pane wins:

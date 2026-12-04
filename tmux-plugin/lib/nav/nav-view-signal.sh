@@ -105,6 +105,8 @@ _flush_view_settle() {
     _nav_now_us || return 0
     ((NAV_NOW_US - _NAV_LAST_MOVE_US >= NAV_SETTLE_CHECK_US)) || return 0
     _NAV_SETTLE_PENDING=0
-    { nav_settle_view; } >/dev/null 2>&1 &
+    # No client found may mean an attach that was still connecting: look
+    # once more after it has had time to register.
+    { nav_settle_view || { sleep 0.5 && nav_settle_view; }; } >/dev/null 2>&1 &
     disown "$!" 2>/dev/null || true
 }

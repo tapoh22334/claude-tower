@@ -107,6 +107,51 @@ _fixture() {
     [ "$NAV_PENDING_KEY" = "" ]
 }
 
+@test "drain: keys queued on a real terminal (canonical mode, echo off) are applied" {
+    # The list's terminal is a pty with only echo turned off. `read -t 0`
+    # sees nothing there until a newline; a pipe (the tests above) hides that.
+    command -v python3 >/dev/null || skip "python3 needed to drive a pty"
+    local script="$BATS_TEST_TMPDIR/drain.sh"
+    cat >"$script" <<SCRIPT
+source "$NAV" 2>/dev/null
+signal_view_update_async() { :; }
+signal_view_moved() { :; }
+SESSION_IDS=(a b c d e f)
+TOWER_NAV_PANE=""
+stty -echo
+IFS= read -rsn1 first
+sleep 0.4
+_drain_moves 0
+echo "INDEX=\$NAV_NEW_INDEX PENDING=\$NAV_HAS_PENDING KEY=\$NAV_PENDING_KEY"
+SCRIPT
+    run python3 - "$script" <<'PY'
+import os, pty, sys, time, select
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1]])
+time.sleep(0.3)
+os.write(fd, b"j")
+time.sleep(0.1)
+os.write(fd, b"jjkjD")
+out = b""
+end = time.time() + 10
+while time.time() < end:
+    r, _, _ = select.select([fd], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(fd, 1024)
+        except OSError:
+            break
+        if not chunk:
+            break
+        out += chunk
+        if b"INDEX=" in out and out.rstrip().endswith(b"D"):
+            break
+print(out.decode(errors="replace"))
+PY
+    [[ "$output" == *"INDEX=2 PENDING=1 KEY=D"* ]]
+}
+
 @test "drain: nothing queued leaves the index where it was" {
     source "$NAV"
     _fixture
