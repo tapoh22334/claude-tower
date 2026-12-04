@@ -1,0 +1,21 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-detach-fd-triage.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: detach-fd-triage
+    issue: 203
+    title: TOWER_START_DETACH のバックグラウンドのサブシェルが呼び出し元のパイプを保持していないかを調べる
+    labels: [triage]
+    body: |
+      ## 観測したこと
+      #194 の作業で、`start_claude_session ... >&2` の実行中にバックグラウンドで起動したサブシェルが、bash が退避した fd 10(呼び出し元の `$(...)` のパイプ)を引き継いだ。そのため、`tower open` は監視の処理が終わる 30 秒後まで id を出力しなかった(/proc/<pid>/fd で確認した)。監視の処理は exec で別のプロセスに置き換えて解決した(#201)。
+
+      `TOWER_START_DETACH` のときに `start_claude_session` が起動するバックグラウンドのサブシェル(`tmux-plugin/lib/common.sh` の `_type_claude_command` を呼ぶ部分)も同じ構造である。このサブシェルは claude を入力するまで終了しない。
+
+      ## 調べること
+      - 呼び出し元が `$(...)` やリダイレクトの中で `TOWER_START_DETACH` の起動を呼ぶ経路があるか(Navigator の r・n、`tower restore` など)
+      - ある場合に、呼び出し元がシェルの準備を待つ時間(最大で数秒)だけ待たされるか
