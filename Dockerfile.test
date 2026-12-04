@@ -10,12 +10,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 # Install dependencies (no apt bats package - bats-core installed from git below)
 # jq: required by tests/test_coverage_gaps_9.bats (session-list.sh --json validation)
+# make: tests/test_tower_install.bats runs the real `make install` target
 RUN apt-get update && apt-get install -y \
     bash \
     tmux \
     git \
     fzf \
     jq \
+    make \
     coreutils \
     procps \
     curl \
