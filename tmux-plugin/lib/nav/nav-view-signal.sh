@@ -58,7 +58,55 @@ signal_view_update_async() {
 # Re-fire the redirect that was coalesced away, once the in-flight one is
 # done. Called from the tick loop, where a stall costs nothing.
 _flush_pending_view_signal() {
+    _flush_view_settle
     ((_VIEW_SIGNAL_PENDING)) || return 0
     [[ -n "$_VIEW_SIGNAL_PID" ]] && kill -0 "$_VIEW_SIGNAL_PID" 2>/dev/null && return 0
     signal_view_update_async
+}
+
+# The cursor moved by j/k (or g/G): tell the view without redirecting it
+# (#205). See "Moving the cursor" in common.sh for the whole arrangement.
+#
+# Each move only writes the moved-at time. The view's nested client is
+# detached once, on the first move of a burst (a move more than
+# NAV_BURST_GAP_US after the previous one), so the view's own loop draws the
+# card; within a burst it is already off the session. The gap is shorter than
+# the view's settle time, so a key arriving just as the view starts to attach
+# again still detaches it. Once the cursor has rested NAV_SETTLE_CHECK_US, the
+# tick loop runs one nav_settle_view as a backstop.
+readonly NAV_BURST_GAP_US=100000
+readonly NAV_SETTLE_CHECK_US=400000
+_NAV_LAST_MOVE_US=0
+_NAV_SETTLE_PENDING=0
+_VIEW_DETACH_PID=""
+signal_view_moved() {
+    if ! _nav_now_us; then
+        # bash 4: no clock fine enough to tell a burst; redirect as before.
+        signal_view_update_async
+        return 0
+    fi
+    local now=$NAV_NOW_US
+    nav_mark_moved "$now"
+    if ((now - _NAV_LAST_MOVE_US >= NAV_BURST_GAP_US)); then
+        if [[ -z "$_VIEW_DETACH_PID" ]] || ! kill -0 "$_VIEW_DETACH_PID" 2>/dev/null; then
+            { nav_detach_view; } >/dev/null 2>&1 &
+            _VIEW_DETACH_PID=$!
+            disown "$_VIEW_DETACH_PID" 2>/dev/null || true
+        fi
+    fi
+    _NAV_LAST_MOVE_US=$now
+    _NAV_SETTLE_PENDING=1
+}
+
+# The backstop, from the tick loop: once the cursor has rested, check the
+# view's client once. Runs in the background like every redirect.
+_flush_view_settle() {
+    ((_NAV_SETTLE_PENDING)) || return 0
+    _nav_now_us || return 0
+    ((NAV_NOW_US - _NAV_LAST_MOVE_US >= NAV_SETTLE_CHECK_US)) || return 0
+    _NAV_SETTLE_PENDING=0
+    # No client found may mean an attach that was still connecting: look
+    # once more after it has had time to register.
+    { nav_settle_view || { sleep 0.5 && nav_settle_view; }; } >/dev/null 2>&1 &
+    disown "$!" 2>/dev/null || true
 }

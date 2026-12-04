@@ -61,6 +61,30 @@ show_placeholder() {
     echo ""
 }
 
+# The moving card (#205): what the view shows while j/k is moving the cursor.
+# Only what can be drawn without a fork — the row's name and directory from
+# its metadata file — so passing over a row costs the session server nothing.
+# Drawn like the project card (home + clear-to-end-of-line, no `clear`), so a
+# burst of rows does not flicker.
+show_moving_card() {
+    local id="$1" name="" dir="" eol=$'\033[K'
+    if [[ "$id" == dir:* ]]; then
+        dir="${id#dir:}"
+        name="${dir%/}"
+        name="${name##*/}"
+    elif load_metadata "$id" 2>/dev/null; then
+        name="$META_SESSION_NAME"
+        dir="$META_LAUNCH_DIR"
+    fi
+    [[ -n "$name" ]] || name="$id"
+    printf '\033[H'
+    echo "${eol}"
+    echo -e "  ${C_HEADER}${name}${C_RESET}${eol}"
+    echo "${eol}"
+    [[ -z "$dir" ]] || echo "  ${dir}${eol}"
+    printf '\033[J'
+}
+
 # The project card: what the view shows while a project row is selected.
 # Directory, git branch (when it is a repo), how many sessions Tower has
 # there, and the one key that matters next.
@@ -304,6 +328,13 @@ main_loop() {
                 show_quick_cmd_card "$QUICK_CMD_VIEW_RUN"
                 last_attached="__quick_cmd_${QUICK_CMD_VIEW_RUN}__"
                 last_card_at=$SECONDS
+            fi
+        elif [[ -n "$selected" ]] && view_selection_moving; then
+            # j/k is moving the cursor (#205): a card for the row, and no
+            # attach until it rests. The list has detached the client.
+            if [[ "$last_attached" != "__moving_${selected}__" ]]; then
+                show_moving_card "$selected"
+                last_attached="__moving_${selected}__"
             fi
         elif [[ -z "$selected" ]]; then
             # No selection - show placeholder
