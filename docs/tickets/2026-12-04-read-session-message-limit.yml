@@ -1,0 +1,26 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-read-session-message-limit.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: read-session-message-limit
+    issue: 192
+    title: MCP の read_session で、メッセージ 1 件あたりの上限を 1,500 文字から 5,000 文字に引き上げる
+    body: |
+      ## やること
+      iPhone の音声会話から `read_session` で完了報告を読むと、メッセージ 1 件ごとに約 1,500 文字で「…」が付いて切り詰められる。報告の後半(判断が必要な項目のリストなど)が読めない。件数を減らしても同じ位置で切り詰められるため、原因は 1 件ごとの上限である。
+
+      メッセージ 1 件あたりの上限を 5,000 文字に引き上げる。
+
+      ## 設計判断
+      - **上限は 5,000 文字にする。** 読んだ内容はすべて呼び出し側の文脈に入るため、上限を大きくしすぎない。既定の 6 件でも最大 3 万文字に収まる。
+      - **上限は `_last_messages` の既定値で変える。** `read_session`・`wait_for_session` と送信直後の判定が同じ関数を使うため、どの経路でも同じ上限になる。
+      - **`read_sessions` の `max_chars`(既定 1,500 文字)は変えない。** 多数のセッションをまとめて読む tool で、件数に比例して文脈を消費するためである。1 件を詳しく読むときは `read_session` を使う。
+
+      ## 完了条件
+      - [ ] `read_session` が 1,500 文字を超え 5,000 文字以下のメッセージを切り詰めずに返し、5,000 文字を超えるものは切り詰める
+      - [ ] `mcp-server/tests` で上の振る舞いを確認する
+      - [ ] 稼働中の tower-mcp.service に反映し、1,500 文字を超える実際のメッセージが切り詰められずに読めることを確認する

@@ -740,3 +740,20 @@ def test_mark_session_done_clear_takes_the_mark_off(fake_tower):
 def test_mark_session_done_is_a_tool_and_explained(fake_tower):
     assert tower_mcp.mark_session_done in tower_mcp.TOOLS
     assert "mark_session_done" in tower_mcp.INSTRUCTIONS and "summary" in tower_mcp.INSTRUCTIONS
+
+
+# --- read_session's per-message limit (#192) --------------------------------
+
+def test_read_session_returns_a_long_report_whole_up_to_5000_chars(fake_tower):
+    # A completion report read by voice was cut at 1,500 chars, losing the
+    # items that needed the user at its end.
+    report = "報告" * 1000 + "要判断: A を残すか"  # 2,000 + 10 chars
+    _write_transcript(fake_tower.dir / "t.jsonl", [_user("進めて"), _assistant(report)])
+    r = tower_mcp.read_session("tower_aaa")
+    assert r["messages"][-1] == {"role": "assistant", "text": report}
+
+
+def test_read_session_cuts_a_message_over_5000_chars(fake_tower):
+    _write_transcript(fake_tower.dir / "t.jsonl", [_user("進めて"), _assistant("x" * 5001)])
+    text = tower_mcp.read_session("tower_aaa")["messages"][-1]["text"]
+    assert text == "x" * 5000 + " …"
