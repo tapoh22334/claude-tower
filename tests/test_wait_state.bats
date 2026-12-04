@@ -52,6 +52,13 @@ _tail() { grep -v '^$' "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt" | tail -n 8;
     [ "$output" = "input" ]
 }
 
+@test "classify_pane_wait: typed text in the input box is not a prompt, even when it says [y/N] (#195)" {
+    # tower send checks the screen again after typing; the draft it typed
+    # once tripped its own check.
+    run classify_pane_wait "$(printf '● Done.\n────────────────────\n❯ reply with \"❯ 1.\" or [y/N] to the prompt\n────────────────────\n  ⏵⏵ auto mode on')"
+    [ "$output" = "input" ]
+}
+
 @test "classify_pane_wait: a numbered ❯ menu is a question wait" {
     run classify_pane_wait "$(printf '❯ 1. first\n  2. second')"
     [ "$output" = "question" ]
