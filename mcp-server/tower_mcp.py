@@ -270,7 +270,13 @@ def _said(entry: dict[str, Any]) -> tuple[str, str] | None:
     return entry["type"], text
 
 
-def _last_messages(transcript: str, count: int, max_chars: int = 1500) -> list[dict[str, str]]:
+# Longest message read_session and wait_for_session return (#192). A voice
+# client read completion reports cut at 1,500 chars; 5,000 keeps a report whole
+# while six messages still stay under 30,000 chars of the caller's context.
+MESSAGE_MAX_CHARS = 5000
+
+
+def _last_messages(transcript: str, count: int, max_chars: int = MESSAGE_MAX_CHARS) -> list[dict[str, str]]:
     """The last `count` user/assistant text messages of a transcript."""
     if count <= 0:
         return []
