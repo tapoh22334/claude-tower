@@ -1,0 +1,29 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-approval-false-positive.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: approval-false-positive
+    issue: 195
+    title: Claude の返答に「Do you want」が含まれるだけで、承認待ちと判定しないようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      2026-12-04 に、flooding のセッション(tower_0c300031)が MCP の `list_sessions` で `needs_approval` になった。`send_to_session` も「permission prompt が出ている」として送信を拒否した。しかし画面には空の入力欄だけが表示されており、承認の画面は表示されていなかった。
+
+      画面に表示されていた最後の返答は「…, do you want the three busy sessions … deleted too?」で終わっていた。`classify_pane_wait` は画面の最後の 8 行に `do you want` が含まれるかを大文字と小文字を区別せずに調べるため、Claude の返答の文を承認の画面と誤認した。
+
+      Claude の返答の文では承認待ちと判定せず、実際に承認の画面が表示されているときだけ判定するように修正する。
+
+      ## 設計判断
+      - **判定は `classify_pane_wait` の一か所で修正する。** MCP(`session_attention`)、`tower send`、キューの表示が同じ関数を使っている。Navigator の一覧は承認待ちを表示しないため、MCP と Navigator で判定の仕方が分かれているわけではない。
+      - **最後の罫線(`─`)より下だけを調べる。** 実際の Claude Code(2.1.336)で確かめると、入力待ちの画面では入力欄を囲む罫線の下に状態行しかない。承認の画面では入力欄が表示されなくなり、画面の上端の罫線の下に選択肢が並ぶ。
+      - **選択肢のカーソル(`❯ 1.`)か `[y/n]` が表示されているときだけ、承認待ちと判定する。** 承認の文言があれば permission、なければ question とする。返答の文や、利用者が送った「1.」で始まる発言は、選択肢がないため承認待ちにならない。
+
+      ## 完了条件
+      - [ ] 入力欄の上に「Do you want …?」で終わる返答がある画面を `needs_reply` と判定し、`tower send` が送信を拒否しない
+      - [ ] 実際の承認の画面は、これまでどおり `needs_approval` と判定する
+      - [ ] 稼働中の tower に反映する

@@ -201,6 +201,19 @@ teardown() {
     [ "$status" -eq 1 ]
 }
 
+@test "send: a reply that asks 'do you want …?' above the input box is not a prompt (#195)" {
+    # Claude's own question is prose; only an on-screen choice can be answered
+    # by the text. The pane shows the 2026-12-04 screen, then echoes input.
+    local C="cccccccc-0000-4000-8000-000000000004"
+    create_mock_metadata "tower_$C"
+    session_tmux new-session -d -s "tower_$C" -x 160 -y 30 \
+        "bash -c 'cat \"\$1\"; cat' _ '${BATS_TEST_DIRNAME}/fixtures/panes/idle-reply-asks-do-you-want.txt'"
+    screen_once_shown "tower_$C" "auto mode on" >/dev/null
+    run --separate-stderr "$TOWER" send "$C" "yes, delete them"
+    [ "$status" -eq 0 ]
+    screen_once_shown "tower_$C" "yes, delete them" >/dev/null
+}
+
 @test "send: a prompt that appears after typing stops the Enter" {
     # The pane turns into a permission prompt between the check and Enter:
     # a stub program prints one as soon as it reads any input.
