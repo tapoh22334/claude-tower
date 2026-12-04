@@ -1,0 +1,18 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-04-list-json-control-char.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: list-json-control-char
+    issue: 198
+    title: tower list --json の出力が、JSON として解析できないことがあるかを調べる
+    labels: [triage]
+    body: |
+      ## 観測したこと
+      2026-12-04 16:00 ごろ、`tower list --json | jq` が一度だけ「Invalid string: control characters from U+0000 through U+001F must be escaped at line 11, column 144」で失敗した。直後に同じコマンドを実行すると、出力は正しい JSON だった。そのときの出力は保存していない。
+
+      ## 調べること
+      セッションの名前・最初の指示・画面の一部など、`list --json` が文字列に入れる値のうち、制御文字(タブ・エスケープシーケンスなど)をエスケープしない経路があるか。あれば MCP の `list_sessions` も失敗するため、対応が必要になる。
