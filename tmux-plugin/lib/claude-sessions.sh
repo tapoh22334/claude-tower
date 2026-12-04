@@ -812,26 +812,36 @@ capture_pane_signature() {
 }
 
 # Classify a chunk of pane text into a wait kind, or empty if the pane
-# shows work in progress. Signatures verified against live Claude panes.
-#   working (esc to interrupt)      -> "" (not waiting)
-#   [y/N] / "Do you want" + Yes/No  -> permission
-#   "❯ 1." numbered menu            -> question
-#   otherwise                       -> input (finished, awaiting a prompt)
+# shows work in progress. Signatures verified against live Claude panes
+# (tests/fixtures/panes).
+#   working (esc to interrupt)            -> "" (not waiting)
+#   a choice to pick + "Do you want" etc. -> permission
+#   a choice to pick ("❯ 1." or [y/N])    -> question
+#   otherwise                             -> input (finished, awaiting a prompt)
+# Only the text below the last full rule (─) counts. At rest Claude draws its
+# input box between two rules, so below them sits only the status line;
+# Claude's reply and the user's own messages are above. A prompt replaces the
+# input box and lists its choices under its own top rule. Without this, a
+# reply that merely asked "do you want …?" read as a permission prompt and
+# tower send refused to answer it (#195).
 classify_pane_wait() {
-    local text="$1"
+    local text="$1" below
     if printf '%s' "$text" | grep -qiE 'esc to interrupt|to interrupt\)'; then
         echo ""
         return 0
     fi
-    if printf '%s' "$text" | grep -qiE '\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?'; then
+    # awk prints every line after the last rule (all of it when there is none).
+    below=$(printf '%s\n' "$text" | awk '/^────────/ { n = 0; next } { b[++n] = $0 }
+        END { for (i = 1; i <= n; i++) print b[i] }')
+    if ! printf '%s' "$below" | grep -qiE '❯ ?[0-9]+\.|\[y/n\]'; then
+        echo "input"
+        return 0
+    fi
+    if printf '%s' "$below" | grep -qiE '\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?'; then
         echo "permission"
         return 0
     fi
-    if printf '%s' "$text" | grep -qE '❯ ?[0-9]\.'; then
-        echo "question"
-        return 0
-    fi
-    echo "input"
+    echo "question"
 }
 
 # Wait kind for a session, or empty when it is not waiting on the user.

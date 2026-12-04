@@ -47,6 +47,16 @@ _pane() { cat "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt"; }
     [ "$ATTENTION" = needs_approval ]
 }
 
+@test "attention: a reply asking 'do you want …?' at the input box is needs_reply (#195)" {
+    session_attention "tower_$UUID" active "$(_pane idle-reply-asks-do-you-want)"
+    [ "$ATTENTION" = needs_reply ]
+}
+
+@test "attention: a real permission prompt is needs_approval" {
+    session_attention "tower_$UUID" active "$(_pane permission-prompt)"
+    [ "$ATTENTION" = needs_approval ]
+}
+
 @test "attention: a numbered question is needs_approval" {
     session_attention "tower_$UUID" active "Which one?
 ❯ 1. The first

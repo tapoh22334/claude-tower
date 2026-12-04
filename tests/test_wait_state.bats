@@ -29,9 +29,27 @@ teardown() {
     [ "$output" = "permission" ]
 }
 
-@test "classify_pane_wait: 'Do you want' alone is a permission wait" {
-    run classify_pane_wait "Do you want to proceed?"
+# The tail callers hand over: blank lines dropped, last 8 kept.
+_tail() { grep -v '^$' "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt" | tail -n 8; }
+
+@test "classify_pane_wait: a real permission prompt is a permission wait" {
+    run classify_pane_wait "$(_tail permission-prompt)"
     [ "$output" = "permission" ]
+}
+
+@test "classify_pane_wait: a reply asking 'do you want …?' above the input box is an input wait (#195)" {
+    run classify_pane_wait "$(_tail idle-reply-asks-do-you-want)"
+    [ "$output" = "input" ]
+}
+
+@test "classify_pane_wait: 'Do you want' with no answer to pick is not a permission wait" {
+    run classify_pane_wait "Do you want me to delete the old sessions too?"
+    [ "$output" = "input" ]
+}
+
+@test "classify_pane_wait: an echoed '❯ 1.' message above the input box is not a question" {
+    run classify_pane_wait "$(printf '❯ 1. rename the file\n● Done.\n────────────────────\n❯ \n────────────────────\n  ⏵⏵ auto mode on')"
+    [ "$output" = "input" ]
 }
 
 @test "classify_pane_wait: a numbered ❯ menu is a question wait" {

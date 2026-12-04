@@ -1,0 +1,10 @@
+● Thanks for fixing it. I checked from here and the bare `tower` command works again: it resolves to `~/.local/bin/tower`, and
+  `tower list` returns the session list. I won't call it through the full script path anymore.
+  The open question from before still stands: do you want the three busy sessions named "game-flood 整理", "ui-catalog-flood
+  整理" and "asset-flood 整理" deleted too? Until you say so, I'm leaving them alone.
+✻ Cooked for 41s
+────────────────────────────────────────
+❯ 
+────────────────────────────────────────
+  Opus 5.5 5h:-% 7d:13%
+  ⏵⏵ auto mode on
