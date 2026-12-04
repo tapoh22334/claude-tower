@@ -6,10 +6,9 @@
 # tick loop that binds keys to the handlers in the other nav files.
 
 # Move selection and update view. Echoes the new index (callers capture it
-# via $(...)); the view-pane signal fires asynchronously so this returns as
-# soon as the local state file is updated — the command substitution no
-# longer waits on the slow tmux round-trip because signal_view_update_async
-# detaches the background job's fds.
+# via $(...)). The view is told through signal_view_moved, which only writes
+# the moved-at time and, on the first move of a burst, detaches the view in
+# the background — the view attaches by itself once the cursor rests (#205).
 # The movers publish the new index in NAV_NEW_INDEX *and* echo it. The loop
 # reads the global (no fork); tests still capture via $(...). This matters
 # for latency: calling a mover as $(move_selection ...) forks a subshell per
@@ -35,7 +34,7 @@ move_selection() {
     if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
         local new_session="${SESSION_IDS[$new_index]}"
         set_nav_selected "$new_session"
-        signal_view_update_async
+        signal_view_moved
     fi
 
     NAV_NEW_INDEX="$new_index"
@@ -73,11 +72,37 @@ nav_read_escape() {
     return 0
 }
 
+# Keys that arrived while the last frame was being drawn. A held j sends a
+# key every 25-33 ms; drawing one frame per key fell behind, and the cursor
+# went on moving after the key was let go (#205). Before the next frame,
+# every j/k already waiting is applied, so one frame shows them all. The
+# first other key is kept in NAV_PENDING_KEY (NAV_HAS_PENDING=1, since Enter
+# reads as the empty string) for the loop to handle next, as if just read.
+NAV_HAS_PENDING=0
+NAV_PENDING_KEY=""
+_drain_moves() {
+    local idx="$1" c=""
+    NAV_NEW_INDEX="$idx"
+    while IFS= read -rsn1 -t 0 2>/dev/null; do
+        c=""
+        IFS= read -rsn1 -t 0.01 c 2>/dev/null || break
+        case "$c" in
+            j) move_selection down "$NAV_NEW_INDEX" >/dev/null ;;
+            k) move_selection up "$NAV_NEW_INDEX" >/dev/null ;;
+            *)
+                NAV_PENDING_KEY="$c"
+                NAV_HAS_PENDING=1
+                break
+                ;;
+        esac
+    done
+}
+
 # Go to first session
 go_first() {
     if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
         set_nav_selected "${SESSION_IDS[0]}"
-        signal_view_update_async
+        signal_view_moved
     fi
     NAV_NEW_INDEX=0
     echo 0
@@ -88,7 +113,7 @@ go_last() {
     if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
         local last_index=$((${#SESSION_IDS[@]} - 1))
         set_nav_selected "${SESSION_IDS[$last_index]}"
-        signal_view_update_async
+        signal_view_moved
         NAV_NEW_INDEX="$last_index"
         echo "$last_index"
     else
@@ -126,6 +151,7 @@ _return_from_subflow() {
     read -rsn100 -t 0.01 _ 2>/dev/null || true
     nav_echo_off
     _reset_width_cache
+    _nav_term_size_stale
 }
 
 # Turn OFF terminal echo so navigation keys (j/k/g/G/…) don't paint their
@@ -146,6 +172,10 @@ main_loop() {
     # user at a shell that no longer echoes what they type.
     nav_install_signal_traps 'nav_echo_on; printf "\033[?25h" 2>/dev/null || true' navigator-list.sh
     nav_echo_off
+    # The frame reads the terminal size from a cache (#205); a resize marks
+    # it stale, and the read it interrupts returns so the next frame is drawn
+    # at the new size straight away.
+    trap '_nav_term_size_stale' WINCH
 
     # Take ownership of the shared state files. The newest list pane wins:
     # this pane is the one attached to the Navigator the user is looking at,
@@ -207,7 +237,13 @@ main_loop() {
         # nav_read_key guards against the orphaned-terminal busy-loop: rc 2
         # means the pane is gone and we must exit rather than spin forever.
         local key="" read_rc=0 doomed="" doomed_row=""
-        nav_read_key key "$TICK_INTERVAL" || read_rc=$?
+        if ((NAV_HAS_PENDING)); then
+            key="$NAV_PENDING_KEY"
+            NAV_HAS_PENDING=0
+            NAV_PENDING_KEY=""
+        else
+            nav_read_key key "$TICK_INTERVAL" || read_rc=$?
+        fi
         [[ $read_rc -eq 2 ]] && exit 0
         if [[ $read_rc -eq 0 ]]; then
             NAV_SEARCH_MSG=""
@@ -277,11 +313,15 @@ main_loop() {
                     fi
                     if [[ "$key" == "j" ]]; then
                         move_selection "down" "$selected_index" >/dev/null
-                        selected_index=$NAV_NEW_INDEX
+                    else
+                        move_selection "up" "$selected_index" >/dev/null
                     fi
+                    _drain_moves "$NAV_NEW_INDEX"
+                    selected_index=$NAV_NEW_INDEX
                     ;;
                 k)
                     move_selection "up" "$selected_index" >/dev/null
+                    _drain_moves "$NAV_NEW_INDEX"
                     selected_index=$NAV_NEW_INDEX
                     ;;
                 g)
@@ -396,6 +436,9 @@ main_loop() {
             if [[ -n "$NAV_IN_VIEW" ]] && ! _nav_view_in_use; then
                 _leave_view
             fi
+            # The size is cached between frames (#205); a resize the WINCH
+            # trap missed is caught here within a refresh.
+            _nav_term_size_stale
             _load_session_state || build_session_list
             _spawn_background_rebuild
             _quick_cmd_refresh_status

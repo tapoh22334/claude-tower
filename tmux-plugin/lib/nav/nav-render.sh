@@ -73,6 +73,31 @@ _content_width() {
     echo "$w"
 }
 
+# The terminal size for the frame, in NAV_TERM_COLS / NAV_TERM_LINES.
+#
+# render_list used to ask tput for both on every frame, and tput ed besides:
+# three forks per j/k, the largest part of the 45-70 ms a key cost on a loaded
+# machine (#205). The size is read once and kept until a SIGWINCH (trapped in
+# main_loop) or a sub-flow (_return_from_subflow) marks it stale, and every
+# refresh tick re-reads it as a backstop. TOWER_TERM_COLS / TOWER_TERM_LINES,
+# when set, win as they do in _term_cols / _term_lines.
+NAV_TERM_COLS=""
+NAV_TERM_LINES=""
+_NAV_TERM_STALE=1
+_nav_term_size_stale() { _NAV_TERM_STALE=1; }
+_nav_term_size() {
+    if ((_NAV_TERM_STALE)) || [[ -z "$NAV_TERM_COLS" || -z "$NAV_TERM_LINES" ]]; then
+        _NAV_TERM_STALE=0
+        NAV_TERM_COLS=""
+        NAV_TERM_LINES=""
+        [[ -n "${TOWER_TERM_COLS:-}" ]] || NAV_TERM_COLS=$(_term_cols)
+        [[ -n "${TOWER_TERM_LINES:-}" ]] || NAV_TERM_LINES=$(_term_lines)
+    fi
+    [[ -z "${TOWER_TERM_COLS:-}" ]] || NAV_TERM_COLS="$TOWER_TERM_COLS"
+    [[ -z "${TOWER_TERM_LINES:-}" ]] || NAV_TERM_LINES="$TOWER_TERM_LINES"
+    return 0
+}
+
 # Width of the badge column (✦N agents, ⚙N shells) right after the state
 # icon: the widest badge in the list, 0 when no row has one. Set by
 # build_session_list and carried in the cache, so a row composed later (a
@@ -199,15 +224,33 @@ _compose_group_header() {
 
 # Screen rows line $1 (may contain ANSI) takes in a $2-column terminal.
 _wrapped_rows() {
-    local cols="${2:-80}" w
+    _wrapped_rows_into "$@"
+    echo "$NAV_WRAPPED_ROWS"
+}
+
+# The same into NAV_WRAPPED_ROWS, remembered per (line, width): the frame
+# measures its footer on every draw, and measuring costs a fork (#205). The
+# footer is one of a handful of fixed strings, so the memo stays small; it is
+# dropped wholesale if it ever grows.
+NAV_WRAPPED_ROWS=1
+declare -A _NAV_WRAP_MEMO=()
+_wrapped_rows_into() {
+    local cols="${2:-80}" w key
     ((cols < 1)) && cols=1
+    key="$cols:$1"
+    if [[ -n "${_NAV_WRAP_MEMO[$key]:-}" ]]; then
+        NAV_WRAPPED_ROWS="${_NAV_WRAP_MEMO[$key]}"
+        return 0
+    fi
     _strip_ansi_into "$1"
     w=$(str_display_width "$NAV_STRIPPED")
     if ((w <= cols)); then
-        echo 1
+        NAV_WRAPPED_ROWS=1
     else
-        echo $(((w + cols - 1) / cols))
+        NAV_WRAPPED_ROWS=$(((w + cols - 1) / cols))
     fi
+    ((${#_NAV_WRAP_MEMO[@]} > 64)) && _NAV_WRAP_MEMO=()
+    _NAV_WRAP_MEMO[$key]="$NAV_WRAPPED_ROWS"
 }
 
 # Render session list (double-buffered to prevent flicker)
@@ -218,14 +261,16 @@ render_list() {
     # it, so a resize is picked up on the next redraw rather than at the next
     # rebuild (which can be seconds away).
     _reset_width_cache
-    term_height=$(_term_lines)
+    _nav_term_size
+    term_height=$NAV_TERM_LINES
 
     # Build output in variable first (double buffering)
     local output=""
 
     # Get current focus state
     local focus
-    focus=$(get_nav_focus)
+    nav_focus_into
+    focus=$NAV_FOCUS
 
     # Focus indicator
     local focus_indicator=""
@@ -260,7 +305,7 @@ render_list() {
     # ✓ and ✗ as two, while tmux draws each in one cell. With a search note
     # (free text, possibly wide) the mark just follows it.
     local cols header_rows=""
-    cols=$(_term_cols)
+    cols=$NAV_TERM_COLS
     if _quick_cmd_mark "${SPINNER_FRAMES[$((SPIN_TICK % ${#SPINNER_FRAMES[@]}))]}"; then
         local width=$cols base_w=17 pad=2
         ((width > NAV_MAX_WIDTH)) && width=$NAV_MAX_WIDTH
@@ -300,8 +345,12 @@ render_list() {
     # header (and the search note on it) scrolls off and the refresh loop
     # turns into an endless upward crawl.
     local max_lines
-    [[ -n "$header_rows" ]] || header_rows=$(_wrapped_rows "$header_line" "$cols")
-    max_lines=$((term_height - 2 - header_rows - $(_wrapped_rows "$footer_line" "$cols")))
+    if [[ -z "$header_rows" ]]; then
+        _wrapped_rows_into "$header_line" "$cols"
+        header_rows=$NAV_WRAPPED_ROWS
+    fi
+    _wrapped_rows_into "$footer_line" "$cols"
+    max_lines=$((term_height - 2 - header_rows - NAV_WRAPPED_ROWS))
     [[ $max_lines -lt 1 ]] && max_lines=1
 
     output+="${header_line}${eol}\n"
@@ -337,7 +386,8 @@ render_list() {
                 # in reverse video with its own colours stripped (they would
                 # reset the highlight part-way along the line).
                 if [[ $i -eq $selected_index ]]; then
-                    row="${NAV_C_SELECTED}$(_strip_ansi_str "$display")${NAV_C_NORMAL}"
+                    _strip_ansi_into "$display"
+                    row="${NAV_C_SELECTED}${NAV_STRIPPED}${NAV_C_NORMAL}"
                 else
                     row="$display"
                 fi
@@ -381,9 +431,9 @@ render_list() {
     output+="${eol}\n"
     output+="${footer_line}${eol}"
 
-    # Clear to end of screen code
-    local clear_eos
-    clear_eos=$(tput ed 2>/dev/null || printf '\033[J')
+    # Clear to end of screen. The ECMA-48 code itself rather than `tput ed`:
+    # every terminal tmux emulates takes it, and tput was a fork per frame.
+    local clear_eos=$'\033[J'
 
     # Single atomic write: hide cursor, move home, print, clear rest.
     # Cursor stays HIDDEN — the selection is the reverse-video row, so a

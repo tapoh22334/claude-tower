@@ -396,8 +396,97 @@ get_nav_selected() {
 set_nav_selected() {
     local session_id="$1"
     nav_owns_state || return 0
-    ensure_nav_state_dir
+    _nav_state_dir_ready
     echo "$session_id" >"$TOWER_NAV_SELECTED_FILE"
+}
+
+# ensure_nav_state_dir once per process, not once per write. j/k writes the
+# selection on every key, and ensure_nav_state_dir forks chmod each time: a
+# few ms per key on a loaded machine, which is what made held j/k fall behind
+# (#205). The directory is still checked with the -d builtin on every call, so
+# one removed under us is made again with the right permissions.
+_NAV_STATE_DIR_READY=""
+_nav_state_dir_ready() {
+    [[ -n "$_NAV_STATE_DIR_READY" && -d "$TOWER_NAV_STATE_DIR" ]] && return 0
+    ensure_nav_state_dir
+    _NAV_STATE_DIR_READY=1
+}
+
+# ----------------------------------------------------------------------------
+# Moving the cursor: the view shows a card, not the session (#205)
+#
+# While j/k is held the list does not redirect the view pane on every row.
+# Switching the view's nested client makes the session server repaint each
+# session passed over, on the same CPU the list needs to draw its cursor. The
+# list records when the cursor last moved; the view draws a light card for
+# the selected row while the cursor is moving and attaches only once it has
+# rested for NAV_MOVE_SETTLE_US. A card, not the old session left on screen:
+# the right pane then always names the row the cursor is on.
+#
+# EPOCHREALTIME is bash 5. Under bash 4 nothing is recorded, so the view never
+# thinks the cursor is moving and the list redirects the view as before.
+# ----------------------------------------------------------------------------
+readonly NAV_MOVE_SETTLE_US=150000
+
+# Microseconds now, in NAV_NOW_US; returns 1 without EPOCHREALTIME. The
+# separator follows LC_NUMERIC (a comma in some locales), so every non-digit
+# is dropped rather than only a dot.
+NAV_NOW_US=0
+_nav_now_us() {
+    [[ -n "${EPOCHREALTIME:-}" ]] || return 1
+    NAV_NOW_US="${EPOCHREALTIME//[!0-9]/}"
+}
+
+# Record that the cursor moved now. $1 overrides the time (0 = at rest).
+nav_mark_moved() {
+    local t="${1-}"
+    if [[ -z "$t" ]]; then
+        _nav_now_us || return 0
+        t=$NAV_NOW_US
+    fi
+    nav_owns_state || return 0
+    _nav_state_dir_ready
+    printf '%s\n' "$t" >"$TOWER_NAV_STATE_DIR/view_moved_at" 2>/dev/null || true
+}
+
+# True while the cursor moved less than NAV_MOVE_SETTLE_US ago.
+view_selection_moving() {
+    local t="" f="$TOWER_NAV_STATE_DIR/view_moved_at"
+    [[ -r "$f" ]] || return 1
+    read -r t <"$f" 2>/dev/null || return 1
+    [[ "$t" =~ ^[0-9]+$ ]] && ((t > 0)) || return 1
+    _nav_now_us || return 1
+    ((NAV_NOW_US - t < NAV_MOVE_SETTLE_US))
+}
+
+# Detach the view's nested client, so its loop stops showing the session and
+# draws the moving card instead. Nothing to do when it shows a card already.
+nav_detach_view() {
+    local view_tty
+    view_tty=$(nav_tmux display-message -t "$TOWER_NAV_SESSION:0.1" -p '#{pane_tty}' 2>/dev/null)
+    [[ -n "$view_tty" ]] || return 0
+    session_tmux detach-client -t "$view_tty" 2>/dev/null || true
+}
+
+# After the cursor has rested: make sure the view's client, if it is attached,
+# is on the selected session. The view attaches by itself once the cursor
+# rests, but a burst that starts while that attach is still connecting finds
+# no client to detach, and the attach then lands on the row the cursor has
+# already left. Only a client on the wrong session is switched, so the usual
+# case costs no repaint.
+nav_settle_view() {
+    local selected view_tty line tty sess
+    selected=$(get_nav_selected)
+    [[ -n "$selected" && "$selected" != dir:* ]] || return 0
+    view_tty=$(nav_tmux display-message -t "$TOWER_NAV_SESSION:0.1" -p '#{pane_tty}' 2>/dev/null)
+    [[ -n "$view_tty" ]] || return 0
+    while IFS=' ' read -r tty sess; do
+        [[ "$tty" == "$view_tty" ]] || continue
+        [[ "$sess" == "$selected" ]] && return 0
+        nav_redirect_view
+        return 0
+    done < <(session_tmux list-clients -F '#{client_tty} #{client_session}' 2>/dev/null)
+    return 0
 }
 
 # Point the Navigator's view pane at the currently selected session.
@@ -664,8 +753,9 @@ cleanup_orphan_nav_processes() {
 nav_owns_state() {
     [[ -z "${TOWER_NAV_PANE:-}" ]] && return 0
 
+    # read, not $(cat): this runs on every j/k (#205).
     local owner=""
-    [[ -f "$TOWER_NAV_OWNER_FILE" ]] && owner=$(cat "$TOWER_NAV_OWNER_FILE" 2>/dev/null || echo "")
+    [[ -f "$TOWER_NAV_OWNER_FILE" ]] && { read -r owner <"$TOWER_NAV_OWNER_FILE" 2>/dev/null || true; }
 
     # Unclaimed: the first list pane to ask takes it.
     if [[ -z "$owner" ]]; then
@@ -706,6 +796,16 @@ get_nav_focus() {
     fi
 }
 
+# get_nav_focus into NAV_FOCUS, without the $(...) fork: render_list asks
+# for it on every frame (#205).
+NAV_FOCUS="list"
+nav_focus_into() {
+    NAV_FOCUS="list"
+    [[ -f "$TOWER_NAV_FOCUS_FILE" ]] || return 0
+    read -r NAV_FOCUS <"$TOWER_NAV_FOCUS_FILE" 2>/dev/null || true
+    [[ -n "$NAV_FOCUS" ]] || NAV_FOCUS="list"
+}
+
 # Set current focus
 #
 # Gated like set_nav_selected: a list loop that outlived its Navigator would
@@ -713,7 +813,7 @@ get_nav_focus() {
 set_nav_focus() {
     local focus="$1" # "list" or "view"
     nav_owns_state || return 0
-    ensure_nav_state_dir
+    _nav_state_dir_ready
     echo "$focus" >"$TOWER_NAV_FOCUS_FILE"
 }
 

@@ -20,6 +20,9 @@ NAV_IN_VIEW=""
 # Simply moves tmux pane focus - no mode switching needed since view always attaches in input mode
 focus_view() {
     set_nav_focus "view"
+    # The person is about to type into the view: attach it now rather than
+    # after the cursor's settle time (#205).
+    nav_mark_moved 0
     nav_tmux select-pane -t "$TOWER_NAV_SESSION:0.1"
     NAV_IN_VIEW=1
     # Only a live session is shown in the view; a ◇ or dormant row only
