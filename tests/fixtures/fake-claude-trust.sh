@@ -21,6 +21,10 @@ log() { printf '%s\n' "$*" >>"$projects/keys.log"; }
 sel=0
 draw() {
     clear
+    # The line the shell showed the command on stays above the dialog, and
+    # a zsh prompt starts it with the same ❯ as the dialog's cursor.
+    printf '❯ claude --session-id %s\n' "$uuid"
+    printf '────────────────────────────────\n'
     printf ' Accessing workspace:\n\n %s\n\n' "$PWD"
     printf " Claude Code'll be able to read, edit, and execute files here.\n\n"
     if ((sel == 0)); then

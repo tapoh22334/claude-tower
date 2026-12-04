@@ -53,10 +53,13 @@ trust_dir_in_scope() {
 }
 
 # Line numbers (1-based) of the cursor and of the "Yes" choice, from screen
-# text: "<cursor> <yes>", either 0 when not found.
+# text: "<cursor> <yes>", either 0 when not found. The cursor is a ❯ on one
+# of the dialog's two choice lines, not any line starting with ❯: the line
+# the shell showed the claude command on stays above the dialog, and a zsh
+# prompt starts it with the same ❯ (a live session kept pressing Down).
 _trust_dialog_lines() {
     awk '
-        /^[[:space:]]*❯/ && !cur { cur = NR }
+        /^[[:space:]]*❯[[:space:]]*([0-9]\.[[:space:]]*)?(No, exit|Yes, I trust this folder)[[:space:]]*$/ { cur = NR }
         /^[[:space:]]*(❯[[:space:]]*)?([0-9]\.[[:space:]]*)?Yes, I trust this folder[[:space:]]*$/ && !yes { yes = NR }
         END { printf "%d %d\n", cur, yes }
     ' <<<"$1"
