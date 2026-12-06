@@ -108,6 +108,13 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).
+- ask_project puts one question to a throwaway Claude in a project and
+  returns its answer. Use it instead of send_to_session when you only want
+  to know something about another project: it does not touch any session's
+  conversation and leaves no session behind. It may only read, so it needs
+  no confirmation from the user. When done=false it is still running: call
+  wait_for_ask with the id. state is ok, timeout (stopped at its time limit;
+  answer holds what it had written) or failed (answer says why).
 The user is often speaking, not typing: keep replies short and say session
 names, not ids.
 """
@@ -562,6 +569,57 @@ def start_session(project: str, prompt: str = "") -> dict[str, Any]:
     return result
 
 
+ASK_WAIT_DEFAULT = 50
+
+
+def _ask_view(run: dict[str, Any]) -> dict[str, Any]:
+    done = run.get("state") != "running"
+    out = {"id": run.get("id"), "state": run.get("state"), "done": done, "dir": run.get("dir"),
+           "elapsed_seconds": run.get("elapsed_seconds")}
+    if done:
+        out["answer"] = run.get("answer") or ""
+        if run.get("denied"):
+            out["denied"] = run["denied"]
+    else:
+        out["note"] = "Still answering. Call wait_for_ask with this id to keep waiting."
+    return out
+
+
+def _ask_wait(run_id: str, wait_seconds: int) -> dict[str, Any]:
+    deadline = _clock() + max(0, min(int(wait_seconds), WAIT_MAX))
+    while True:
+        run = json.loads(_tower("ask", "show", run_id, "--json"))
+        if run.get("state") != "running" or _clock() + WAIT_POLL > deadline:
+            return _ask_view(run)
+        _sleep(WAIT_POLL)
+
+
+def ask_project(project: str, question: str, timeout_seconds: int = 300,
+                wait_seconds: int = ASK_WAIT_DEFAULT) -> dict[str, Any]:
+    """Ask a throwaway, read-only Claude one question about a project and return its answer.
+
+    Nothing is left behind: no session, no conversation, only the question and
+    answer in Tower's small ask log. Use it instead of send_to_session when you
+    only need to know something. Needs no confirmation from the user.
+    project: a directory path, a name under ~/working, or the directory name of an existing session.
+    timeout_seconds: the run's time limit (1 to 900); past it the answer so far comes back as state=timeout.
+    wait_seconds: how long this call waits (0 to 300). If the answer is not in by then, done=false:
+    call wait_for_ask with the id.
+    """
+    if not question.strip():
+        raise ToolError("The question is empty")
+    directory = _project_dir(project)
+    limit = max(1, min(int(timeout_seconds), 900))
+    run_id = _tower("ask", "start", directory, "--timeout", str(limit), "--question-file", "-",
+                    stdin=question).strip()
+    return _ask_wait(run_id, wait_seconds)
+
+
+def wait_for_ask(id: str, timeout_seconds: int = ASK_WAIT_DEFAULT) -> dict[str, Any]:
+    """Keep waiting for an ask_project question that returned done=false, up to timeout_seconds (0 to 300)."""
+    return _ask_wait(id.strip(), timeout_seconds)
+
+
 # Nothing runs in these, so removing one loses nothing (#182).
 REMOVABLE = ("needs_reply", "dormant", "broken")
 
@@ -725,7 +783,7 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
 
 
 TOOLS = [list_sessions, find_sessions, read_session, read_sessions, send_to_session, wait_for_session,
-         restore_sessions, start_session, remove_session, mark_session_done]
+         restore_sessions, start_session, remove_session, mark_session_done, ask_project, wait_for_ask]
 
 
 # --- auth ---------------------------------------------------------------------

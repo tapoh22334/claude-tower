@@ -179,7 +179,20 @@ tower project new bar          # ~/working/bar + git init + first session
 tower list --long              # id, state, name, title, dir, transcript (tab-separated)
 tower list --state dormant     # just the ids in that state, one per line
 tower restore <id> <id> ...    # restore several; one failing does not stop the rest
+
+tower ask start ~/working/foo "where is the config read?"   # prints a run id at once
+tower ask show <id> --wait 120 # state (running/ok/timeout/failed), then the answer
+tower ask list                 # past questions, newest first
 ```
+
+`ask` puts one question to a throwaway Claude in a directory and leaves nothing
+behind but the question and the answer (`~/.claude-tower/ask/`, newest 100): no
+session, no Navigator row, no Claude transcript. That Claude may only read —
+every write or approval prompt is refused, never asked — and is stopped at its
+time limit (`--timeout`, default 300 s, at most 900), handing back what it had
+written so far. It is how a Claude session asks about another project without
+typing into the session working there; the MCP server offers it as
+`ask_project` / `wait_for_ask`.
 
 `rename`, `open` and `project new` are meant to be run from *inside* a session — by you, or by
 Claude through the bundled `skills/tower` skill ("この名前にして", "foo で続けて",

@@ -13,6 +13,7 @@
 #   rename      Set or clear a session's Navigator display name
 #   done        Mark a session done with a summary (or show / clear it)
 #   open        Start a new session in a directory (optional initial prompt)
+#   ask         Put one question to a throwaway, read-only Claude in a directory
 #   project new Create a project directory, git init, start its first session
 #   project rm  Remove a project from the Navigator list
 #   delete      Delete session
@@ -48,7 +49,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|project new|project rm|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|ask|project new|project rm|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -81,6 +82,14 @@ Commands:
     --prompt-file PATH   First prompt from a file (- = stdin)
     --wait               With a prompt: also print delivered, needs_approval
                          (a start-up dialog waits for you) or timeout
+  ask start DIR Ask a throwaway, read-only Claude in DIR; prints a run id at once.
+                Nothing is left but the question and answer (~/.claude-tower/ask)
+    --timeout S          Time limit, 1-900 seconds (default 300)
+    --question-file PATH Question from a file (- = stdin); else the arguments
+  ask show ID   State (running, ok, timeout, failed), answer, refused calls
+    --wait S      Wait up to S seconds for a running one
+    --json        As JSON
+  ask list      Every kept run, newest first (--json for JSON)
   project new   Create DIR under ~/working, git init, start its first session
     NAME          Project name (one path component)
     --in PARENT   Parent directory instead of ~/working
@@ -166,6 +175,10 @@ main() {
         open)
             shift
             exec "$SCRIPT_DIR/session-open.sh" "$@"
+            ;;
+        ask)
+            shift
+            exec "$SCRIPT_DIR/ask.sh" "$@"
             ;;
         project)
             shift

@@ -6,12 +6,13 @@ description: >-
   「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
   「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
   言ったとき、`tower rename` / `tower list --long|--json` / `tower restore` /
-  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` を非対話で呼び、
+  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` / `tower ask` を非対話で呼び、
   結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
   止まってるセッション / 他のセッション / 伝えて / 送って / 画面を見て / send / capture /
   完了にして / 終わったセッション / 完了したもの / done /
+  ○○のプロジェクトに聞いて / 別のリポジトリについて質問 / ask /
   tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
@@ -42,6 +43,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「payments のセッションに、テストを先に直せと伝えて」「foo で /review を使わせて」 | **他のセッションに伝える** | `$TOWER send <id> --text-file -` |
 | 「このセッションを完了にして」 | **完了にする** | 下の「完了にする」の手順 |
 | 「終わったセッションある?」「完了したものを見せて」 | **完了したセッションを見る** | `$TOWER list --json --done` の `name` と `summary` を読み上げる |
+| 「foo では設定をどこで読んでいるか聞いて」、または自分の作業で別のプロジェクトのことを知りたいとき | **別のプロジェクトに質問する** | 下の「別のプロジェクトに質問する」の手順 |
 
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
@@ -133,6 +135,28 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
    - 文を入力してから Enter を押すまでに許可の確認が表示されたときは、`send` は Enter を押さずに exit 1 で終了する。
      文は入力欄に残っているため、`capture` で画面を確かめてから次の操作を決める。
 5. 送り先のセッションの応答は、少し待ってから `capture` で読む。
+
+## 別のプロジェクトに質問する
+
+別のプロジェクトについて知りたいだけのときは、そのプロジェクトで作業中のセッションに `send` で
+質問しない。相手の会話に問答が残り、相手の作業の文脈に無関係な問答を混ぜるためである。代わりに `tower ask` を使う。
+`tower ask` は、そのディレクトリで使い捨ての Claude を起動し、答えを返す。後には問いと答えの
+小さな記録(`~/.claude-tower/ask/`)だけが残る。セッションも、Claude の会話記録も残らない。
+
+1. `$TOWER ask start <dir> --question-file -` に質問を stdin で渡す。問い合わせの id が 1 行出力される。
+   - 時間の上限は `--timeout <秒>` で指定する(1〜900、既定 300)。
+   - 相手は会話の文脈を持たない。質問だけで意味が通るように書く。
+2. `$TOWER ask show <id> --wait 120` で答えを待つ。1 行目が状態である。
+   - `ok`: 2 行目以降が答えである。
+   - `running`: まだ答えている。もう一度 `show --wait` を呼ぶ。
+   - `timeout`: 上限で打ち切った。そこまでの答えが続く。
+   - `failed`: 失敗した。理由が続く。
+   - 拒否された操作があれば、末尾に `Denied:` として並ぶ。
+3. 使い捨ての Claude は読み取りしかできない。ファイルの変更・ビルド・テストの実行は拒否される。
+   書き込みが要る依頼は、普通のセッション(`open` か `send`)に任せる。
+4. 読み取りしかできないため、利用者の確認なしで使ってよい(所有者の判断、#208)。
+
+過去の問い合わせは `$TOWER ask list` で新しい順に見られる。
 
 ## コマンドは 1 回に 1 つ
 
