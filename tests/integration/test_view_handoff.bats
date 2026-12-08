@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Handoff from the session list to the full-screen views (tile/tail). The
-# queue is not one of these any more: it runs inside the list pane (#39).
+# Handoff from the session list to the full-screen view (Tile; Queue and
+# Tail were removed in #213).
 #
 # Each of those views runs as a window on the session server, and the
 # Navigator detaches the user onto that server so they land on it. Both

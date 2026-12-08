@@ -202,7 +202,9 @@ render_navigator_list() {
     [[ "$output" == *"c:copy"* ]]
     [[ "$output" == *"D:del"* ]]
     [[ "$output" != *"r:resume"* ]]
-    [[ "$output" == *"w:queue"* ]]
+    [[ "$output" == *"Tab:filter"* ]]
+    [[ "$output" == *"t:tile"* ]]
+    [[ "$output" != *"w:queue"* ]]
     [[ "$output" == *":cmd"* ]]
 
     TMUX= tmux -L "$SESSION_SOCKET" kill-session -t "tower_render_active" 2>/dev/null || true
