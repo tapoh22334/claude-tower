@@ -273,7 +273,7 @@ destroys anything, and why a session started outside Tower can be adopted.
 
 ```bash
 make status    # servers, sessions, state files
-make update    # pull the installed plugin, relink tower, restart Navigator
+make update    # pull the installed plugin, relink tower, restart Navigator and MCP server
 make reset     # last resort — kills every running Claude session
 ```
 
