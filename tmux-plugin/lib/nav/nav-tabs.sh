@@ -20,6 +20,13 @@ NAV_TAB_INDEX=0
 # session id -> ask | reply | done ("" or absent = All only).
 declare -gA SESSION_TAB=()
 
+# 1 once the rows carry their tabs. The synchronous builds (the first frame,
+# a lost cache) skip them, and until a background rebuild lands every count
+# would read 0 — which looked like "nothing is waiting" rather than "not
+# worked out yet". While 0 the bar shows … and an empty tab says it is
+# still loading.
+NAV_TABS_READY=0
+
 # Set when a tab was chosen that matched nothing: the cursor's row is then
 # hidden like every other, and row actions are ignored until a row matches.
 NAV_TAB_PARKED=0
@@ -213,12 +220,13 @@ _nav_tab_bar() {
     local cols="$1" i seg used=0 w out=""
     for ((i = 0; i < ${#NAV_TABS[@]}; i++)); do
         seg="${NAV_TAB_LABELS[$i]} ${NAV_TAB_COUNT[${NAV_TABS[$i]}]:-0}"
+        ((i > 0 && !NAV_TABS_READY)) && seg="${NAV_TAB_LABELS[$i]} …"
         w=$((${#seg} + 2))
         ((used + w > cols)) && break
         used=$((used + w))
         if ((i == NAV_TAB_INDEX)); then
             out+="${NAV_C_SELECTED} ${seg} ${NAV_C_NORMAL}"
-        elif [[ "${NAV_TAB_COUNT[${NAV_TABS[$i]}]:-0}" == 0 ]]; then
+        elif ((i > 0 && !NAV_TABS_READY)) || [[ "${NAV_TAB_COUNT[${NAV_TABS[$i]}]:-0}" == 0 ]]; then
             out+=" ${NAV_C_DIM}${seg}${NAV_C_NORMAL} "
         else
             out+=" ${seg} "

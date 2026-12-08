@@ -171,6 +171,7 @@ build_session_list() {
     SESSION_DIRS=()
     SESSION_HEADERS=()
     SESSION_TAB=()
+    NAV_TABS_READY=$with_tabs
     BROKEN_START=-1
 
     local -a raw_ids=() raw_displays=() raw_dirs=()

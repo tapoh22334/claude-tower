@@ -362,6 +362,8 @@ render_list() {
 
     if [[ ${#SESSION_IDS[@]} -eq 0 ]]; then
         output+="${NAV_C_DIM}(no sessions)${NAV_C_NORMAL}${eol}\n"
+    elif ((NAV_VISIBLE_ROWS == 0 && !NAV_TABS_READY)); then
+        output+="${NAV_C_DIM}(loading… the tabs fill in within seconds)${NAV_C_NORMAL}${eol}\n"
     elif ((NAV_VISIBLE_ROWS == 0)); then
         output+="${NAV_C_DIM}(nothing here — Tab for the next tab)${NAV_C_NORMAL}${eol}\n"
     else

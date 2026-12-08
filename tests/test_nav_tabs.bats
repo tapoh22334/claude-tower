@@ -35,6 +35,7 @@ _fixture() {
     NAV_SEARCH_QUERY=""
     NAV_SEARCH_MSG=""
     nav_tab_reset
+    NAV_TABS_READY=1
     set_nav_selected "tower_a2"
 }
 
@@ -318,4 +319,88 @@ _go_tab() {
 @test "keys: on a parked tab, : goes back to All before taking the cursor's row" {
     source "$NAV"
     declare -f main_loop | grep -A2 '"\$key" == ":" ]] && ((NAV_TAB_PARKED))' | grep -q nav_tab_reset
+}
+
+# ----------------------------------------------------------------------------
+# Before the tabs are worked out (#218)
+# ----------------------------------------------------------------------------
+
+@test "loading: until the tabs are worked out the bar shows … for Ask/Reply/Done, not 0" {
+    source "$NAV"
+    _fixture
+    SESSION_TAB=()
+    NAV_TABS_READY=0
+    _nav_tab_visibility -1
+    _nav_tab_bar 80
+    local plain
+    plain=$(sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' <<<"$NAV_TAB_BAR")
+    [[ "$plain" == *"All 5"*"Ask …"*"Reply …"*"Done …"* ]]
+    [[ "$plain" != *"Ask 0"* ]]
+}
+
+@test "loading: an empty tab says it is loading, then the first match takes the cursor" {
+    source "$NAV"
+    _fixture
+    SESSION_TAB=()
+    NAV_TABS_READY=0
+    nav_tab_cycle next 2
+    local out
+    out=$(render_list 2 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+    [[ "$out" == *"loading"* ]]
+    [[ "$out" != *"nothing here"* ]]
+    # the rebuild lands
+    SESSION_TAB=([tower_b1]=ask)
+    NAV_TABS_READY=1
+    nav_tab_unpark
+    [ "$NAV_NEW_INDEX" -eq 4 ]
+    out=$(render_list 4 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+    [[ "$out" == *"Ask 1"* ]]
+}
+
+@test "loading: after the tabs are worked out an empty tab is 0 and says nothing is there" {
+    source "$NAV"
+    _fixture
+    SESSION_TAB=()
+    nav_tab_cycle next 2
+    local out
+    out=$(render_list 2 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+    [[ "$out" == *"Ask 0"* ]]
+    [[ "$out" == *"nothing here"* ]]
+}
+
+@test "loading: the cache carries whether the tabs were worked out; an older cache goes by its TAB lines" {
+    source "$NAV"
+    _fixture
+    _serialize_session_state >"$(_session_cache_file)"
+    NAV_TABS_READY=0
+    _load_session_state
+    [ "$NAV_TABS_READY" -eq 1 ]
+    NAV_TABS_READY=0
+    _serialize_session_state >"$(_session_cache_file)"
+    NAV_TABS_READY=1
+    _load_session_state
+    [ "$NAV_TABS_READY" -eq 0 ]
+    # an older loop's cache: TAB lines, no TABS_READY line -> worked out
+    NAV_TABS_READY=1
+    _serialize_session_state | grep -v '^TABS_READY ' >"$(_session_cache_file)"
+    NAV_TABS_READY=0
+    _load_session_state
+    [ "$NAV_TABS_READY" -eq 1 ]
+    # neither -> not yet
+    _serialize_session_state | grep -v '^TABS_READY \|^TAB ' >"$(_session_cache_file)"
+    NAV_TABS_READY=1
+    _load_session_state
+    [ "$NAV_TABS_READY" -eq 0 ]
+}
+
+@test "loading: a build without tabs marks them not ready; a full build marks them ready" {
+    source "$NAV"
+    _fixture
+    list_all_sessions() { :; }
+    list_projects() { :; }
+    build_live_id_map() { :; }
+    build_session_list notabs
+    [ "$NAV_TABS_READY" -eq 0 ]
+    build_session_list
+    [ "$NAV_TABS_READY" -eq 1 ]
 }
