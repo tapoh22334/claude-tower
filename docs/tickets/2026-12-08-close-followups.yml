@@ -1,0 +1,35 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-08-close-followups.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: make-test-all-dirs
+    issue: 215
+    title: make test で tests/integration と tests/e2e も実行し、ローカル環境で成功するのに CI で失敗する事態をなくす
+    labels: [kind::chore]
+    body: |
+      ## やること
+      `make test`(`bats tests/`)は最上位の `tests/*.bats` だけを実行し、`tests/integration` と `tests/e2e` を実行しない。この 2 つは CI でだけ実行される。そのため、ローカル環境で全件が成功しても CI で失敗することがある。2026-12-02 の #153(https://github.com/tapoh22334/claude-tower/pull/153)では e2e が、2026-12-08 の #214(https://github.com/tapoh22334/claude-tower/pull/214)では integration が CI で失敗し、修正のために push をやり直した。
+
+      ローカル環境の `make test` で、CI と同じテストの範囲を実行できるようにする。時間がかかる場合は、最上位だけを実行するターゲットを別に残す。
+
+      ## 完了条件
+      - [ ] `make test` が `tests/`、`tests/integration/`、`tests/e2e/` のテストをすべて実行する
+      - [ ] CLAUDE.md の Commands の節が、実行する範囲を正しく説明している
+  - key: nav-probe-early-exit
+    issue: 216
+    title: 隔離した環境で起動した Navigator の一覧が、最初の画面を描画する前に終了した原因を調べる
+    labels: [triage]
+    body: |
+      ## 観測したこと
+      2026-12-08 に #213(https://github.com/tapoh22334/claude-tower/issues/213)の確認で、別の tmux サーバー(`-L tabs-probe`)に `navigator-list.sh 2>err.log` を単独で起動した。状態ディレクトリと Navigator のソケットは隔離し、セッションのソケットは本番のもの(`claude-tower-sessions`)にした。
+
+      30 秒たっても画面が描画されず、その後 tmux サーバーも終了していた。一覧のプロセスが終了したことになる。`err.log` は空だった。同じ条件で `; echo rc=$?; sleep 600` を後ろに付けて起動し直すと、約 32 秒で最初の画面が描画され、終了しなかった。このとき別の worktree で bats の全件を実行しており、マシンの負荷は高かった。本番の Navigator も、標準エラー出力をファイルにリダイレクトして一覧を起動している。
+
+      ## 調べること
+      - 一覧が最初の構築(同期)の途中や直後に、メッセージを出さずに終了する経路があるか。たとえば `set -e` のもとで失敗するコマンド、シグナル、所有権(`claim_nav_state`)の処理である
+      - 負荷が高く最初の構築に 30 秒以上かかるとき、何かの時間切れで終了するか
+      - 再現しなければ、一度きりの事象として閉じる
