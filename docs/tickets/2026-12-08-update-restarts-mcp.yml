@@ -1,0 +1,22 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-08-update-restarts-mcp.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: update-restarts-mcp
+    issue: 211
+    title: make update で MCP サーバーも再起動し、更新した内容が MCP のツールに反映されるようにする
+    labels: [kind::chore]
+    body: |
+      ## やること
+      `make update` が、Navigator に加えて MCP サーバー(systemd のユーザーユニット `tower-mcp`)も再起動するようにする。
+
+      MCP サーバーは、導入したプラグインのコードで実行されている。`make update` はそのコードを更新するが、MCP サーバーを再起動しない。そのため、更新しても MCP のツールは古いまま実行され続け、利用者が `systemctl --user restart tower-mcp` を別に実行する必要があった。
+
+      ## 完了条件
+      - [ ] `make update` を実行すると、`tower-mcp` のユニットがあれば再起動し、その結果を表示する
+      - [ ] ユニットがないマシンでは、失敗せずにその旨を表示する
+      - [ ] README の `make update` の説明に、MCP サーバーの再起動が書かれている

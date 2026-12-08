@@ -2,7 +2,7 @@
 #   ln -s ~/.tmux/plugins/claude-tower/mcp-server/tower-mcp.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now tower-mcp
 # Runs the installed plugin's copy, so it follows the same updates as the
-# Navigator; restart it after updating the plugin. Listens on 127.0.0.1 only;
+# Navigator; `make update` restarts it. Listens on 127.0.0.1 only;
 # the Cloudflare tunnel reaches it there. A user unit cannot wait for the
 # network, so the first start after boot may fail and is retried.
 [Unit]
