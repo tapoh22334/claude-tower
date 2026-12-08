@@ -100,6 +100,7 @@ _publish_rebuild() {
 _serialize_session_state() {
     printf 'BROKEN_START %s\n' "$BROKEN_START"
     printf 'BADGE_W %s\n' "$NAV_BADGE_W"
+    printf 'TABS_READY %s\n' "$NAV_TABS_READY"
     local i
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
         printf 'ROW %q %q %q %q\n' \
@@ -125,12 +126,13 @@ _load_session_state() {
 
     local -a ids=() disp=() dirs=() heads=()
     local -A tabs=()
-    local broken=-1 badge_w=0
+    local broken=-1 badge_w=0 tabs_ready=""
     local tag a b c d id
     while read -r tag rest; do
         case "$tag" in
             BROKEN_START) broken="$rest" ;;
             BADGE_W) [[ "$rest" =~ ^[0-9]+$ ]] && badge_w="$rest" ;;
+            TABS_READY) if [[ "$rest" == 1 ]]; then tabs_ready=1; else tabs_ready=0; fi ;;
             ROW)
                 # Re-split the four %q-quoted fields safely via eval into an
                 # array — %q output is valid shell word syntax by construction.
@@ -155,6 +157,15 @@ _load_session_state() {
     for id in ${tabs[@]+"${!tabs[@]}"}; do SESSION_TAB["$id"]="${tabs[$id]}"; done
     BROKEN_START=$broken
     NAV_BADGE_W=$badge_w
+    # No TABS_READY line: a cache from a list loop older than #218. It
+    # wrote TAB lines only when it had worked the tabs out, so their
+    # presence is the answer; reading it as 0 made the bar flip between …
+    # and the counts while an old loop was still publishing.
+    if [[ -z "$tabs_ready" ]]; then
+        tabs_ready=0
+        ((${#tabs[@]} > 0)) && tabs_ready=1
+    fi
+    NAV_TABS_READY=$tabs_ready
     return 0
 }
 

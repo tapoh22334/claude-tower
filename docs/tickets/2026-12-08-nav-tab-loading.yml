@@ -1,0 +1,22 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-08-nav-tab-loading.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: nav-tab-loading
+    issue: 218
+    title: Navigator のタブの件数を計算している間は、0 ではなく計算中であることを表示する
+    labels: [kind::bug]
+    body: |
+      ## やること
+      #213(https://github.com/tapoh22334/claude-tower/issues/213)で追加したタブは、Navigator を開いた直後の構築ではタブの所属を計算しない。最初のバックグラウンドの再構築が終わるまで、Ask・Reply・Done の件数は 0 と表示される。2026-12-08 の計測では、最初の画面まで 10 秒、件数が表示されるまで 21 秒かかった。利用者は 0 の表示を見て、計算中であることに気づかなかった。
+
+      計算が終わるまでは、件数を 0 ではなく計算中を示す記号で表示する。その間に Ask・Reply・Done を開いたときも、「該当なし」ではなく計算中であることを表示する。
+
+      ## 完了条件
+      - [ ] 開いた直後、タブの所属を計算するまでは、Ask・Reply・Done の件数が `…` で表示される
+      - [ ] その間に Ask・Reply・Done を開くと、計算中であることが表示され、計算が終わると該当する最初の行にカーソルが移る
+      - [ ] 計算が終わったあとに該当がないタブは、これまでどおり 0 件で「該当なし」と表示される
