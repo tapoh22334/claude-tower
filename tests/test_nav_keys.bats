@@ -261,7 +261,7 @@ _undefined() { if declare -f "$1" >/dev/null; then return 1; fi; }
     _fixture
     local help footer k
     help=$(show_help </dev/null 2>/dev/null || true)
-    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab/t/w" ": text" "?" ":q quit"; do
+    for k in "j / " "k / " "g / G" "/ text" "n / N" "f x y" "Enter / i" "  a  " "  c  " "  D  " "Tab/S-Tab" "  t  Tile" ": text" "?" ":q quit"; do
         [[ "$help" == *"$k"* ]] || { echo "help lacks [$k]"; return 1; }
     done
     [[ "$help" != *"Resume selected"* ]]
@@ -271,7 +271,7 @@ _undefined() { if declare -f "$1" >/dev/null; then return 1; fi; }
     [ "$(str_display_width "$footer")" -le 80 ]
     for k in $footer; do
         case "${k%%:*}" in
-            j/k | ↵ | / | f | a | c | D | t | w | '?' | '') ;;
+            j/k | ↵ | Tab | / | f | a | c | D | t | '?' | '') ;;
             *) echo "footer key not in the set: $k"; return 1 ;;
         esac
     done
