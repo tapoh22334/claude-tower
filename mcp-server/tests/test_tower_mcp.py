@@ -61,6 +61,13 @@ case "$1" in
   done)
     if [[ "$3" == tower_ccc ]]; then echo "Session not registered: tower_ccc" >&2; exit 1; fi
     if [[ "$4" == --clear ]]; then : > {tmp_path}/cleared.txt; else cat > {tmp_path}/done.txt; fi; echo "$3" ;;
+  ask)
+    case "$2" in
+      start) cat > {tmp_path}/question.txt; echo 20261207-000000-1 ;;
+      show)
+        n=$(cat {tmp_path}/ask-shown 2>/dev/null || echo 0); echo $((n+1)) > {tmp_path}/ask-shown
+        f={tmp_path}/ask-$n.json; [[ -f $f ]] || f={tmp_path}/ask-last.json; cat "$f" ;;
+    esac ;;
   send)
     if [[ "$2" == tower_bbb ]]; then echo "Session is not running: tower_bbb (run 'tower restore tower_bbb' first)" >&2; exit 1; fi
     cat > {tmp_path}/sent.txt; echo "$2" ;;
@@ -786,3 +793,55 @@ def test_read_session_cuts_a_message_over_5000_chars(fake_tower):
     _write_transcript(fake_tower.dir / "t.jsonl", [_user("進めて"), _assistant("x" * 5001)])
     text = tower_mcp.read_session("tower_aaa")["messages"][-1]["text"]
     assert text == "x" * 5000 + " …"
+
+
+def _ask_run(state, answer=None, denied=(), session=None):
+    return json.dumps({"id": "20261207-000000-1", "state": state, "dir": "/w/payments", "question": "q",
+                       "answer": answer, "denied": list(denied), "started": 1, "finished": None,
+                       "timeout_seconds": 300, "elapsed_seconds": 4, "session_id": session})
+
+
+def test_ask_project_returns_the_answer_when_it_comes_in_time(fake_tower, tmp_path, monkeypatch):
+    # 008 / REQ-008-008: a project name resolves like start_session's, the
+    # question goes on stdin untouched, and an answer in time comes back.
+    proj = tmp_path / "payments"
+    proj.mkdir()
+    monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: tmp_path / "nohome"))
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[0]["dir"] = str(proj)
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: None)
+    (fake_tower.dir / "ask-0.json").write_text(_ask_run("running"))
+    (fake_tower.dir / "ask-last.json").write_text(_ask_run("ok", "答えは 42", ["Bash: touch x"], "dc81abc6-40c1"))
+    r = tower_mcp.ask_project("payments", "設定は\nどこ?", timeout_seconds=5000)
+    assert r["done"] is True and r["state"] == "ok"
+    assert r["answer"] == "答えは 42" and r["denied"] == ["Bash: touch x"]
+    assert r["session_id"] == "dc81abc6-40c1"
+    assert f"ask start {proj} --timeout 900 --question-file -" in fake_tower.log.read_text()
+    assert (fake_tower.dir / "question.txt").read_text() == "設定は\nどこ?"
+
+
+def test_ask_project_hands_back_an_id_and_wait_for_ask_finishes_it(fake_tower, tmp_path, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(tower_mcp, "_clock", lambda: clock[0])
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    for n in range(3):
+        (fake_tower.dir / f"ask-{n}.json").write_text(_ask_run("running"))
+    (fake_tower.dir / "ask-last.json").write_text(_ask_run("timeout", "途中まで"))
+    r = tower_mcp.ask_project(str(tmp_path), "q", wait_seconds=5)
+    assert r["done"] is False and r["id"] == "20261207-000000-1"
+    assert "answer" not in r and "wait_for_ask" in r["note"]
+    r = tower_mcp.wait_for_ask(r["id"], timeout_seconds=60)
+    assert r["done"] is True and r["state"] == "timeout" and r["answer"] == "途中まで"
+    assert "session_id" not in r
+
+
+def test_ask_project_refuses_an_empty_question(fake_tower, tmp_path):
+    with pytest.raises(ToolError):
+        tower_mcp.ask_project(str(tmp_path), "  ")
+    assert "ask start" not in fake_tower.log.read_text() if fake_tower.log.exists() else True
+
+
+def test_ask_tools_are_registered():
+    names = {fn.__name__ for fn in tower_mcp.TOOLS}
+    assert {"ask_project", "wait_for_ask"} <= names
