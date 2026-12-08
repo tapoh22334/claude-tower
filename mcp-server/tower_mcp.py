@@ -108,11 +108,13 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).
-- ask_project puts one question to a throwaway Claude in a project and
-  returns its answer. Use it instead of send_to_session when you only want
-  to know something about another project: it does not touch any session's
-  conversation and leaves no session behind. It may only read, so it needs
-  no confirmation from the user. When done=false it is still running: call
+- ask_project puts one question (or one small change) to a throwaway Claude
+  in a project and returns its answer. Use it instead of send_to_session
+  when you want something from another project: it does not touch any
+  session's conversation and leaves no session in Tower. It may read and
+  edit files there; anything else that needs approval is refused, never
+  asked. The user has allowed it without confirmation. Its transcript is
+  kept like any session's (session_id). When done=false it is still running: call
   wait_for_ask with the id. state is ok, timeout (stopped at its time limit;
   answer holds what it had written) or failed (answer says why).
 The user is often speaking, not typing: keep replies short and say session
@@ -580,6 +582,8 @@ def _ask_view(run: dict[str, Any]) -> dict[str, Any]:
         out["answer"] = run.get("answer") or ""
         if run.get("denied"):
             out["denied"] = run["denied"]
+        if run.get("session_id"):
+            out["session_id"] = run["session_id"]
     else:
         out["note"] = "Still answering. Call wait_for_ask with this id to keep waiting."
     return out
@@ -596,11 +600,12 @@ def _ask_wait(run_id: str, wait_seconds: int) -> dict[str, Any]:
 
 def ask_project(project: str, question: str, timeout_seconds: int = 300,
                 wait_seconds: int = ASK_WAIT_DEFAULT) -> dict[str, Any]:
-    """Ask a throwaway, read-only Claude one question about a project and return its answer.
+    """Ask a throwaway Claude one question (or for one small change) in a project and return its answer.
 
-    Nothing is left behind: no session, no conversation, only the question and
-    answer in Tower's small ask log. Use it instead of send_to_session when you
-    only need to know something. Needs no confirmation from the user.
+    It may read and edit files; anything else needing approval is refused, never asked.
+    No session is left in Tower, only the question and answer in its ask log; the
+    Claude transcript is kept (session_id). Use it instead of send_to_session when
+    you want something from another project. Needs no confirmation from the user.
     project: a directory path, a name under ~/working, or the directory name of an existing session.
     timeout_seconds: the run's time limit (1 to 900); past it the answer so far comes back as state=timeout.
     wait_seconds: how long this call waits (0 to 300). If the answer is not in by then, done=false:

@@ -7,15 +7,17 @@
 #       1 to 900 seconds (default 300).
 #   tower ask show <id> [--wait S] [--json]
 #       Print a run: its state (running, ok, timeout, failed), then the
-#       answer and the tool calls that were refused. --wait waits up to S
+#       answer, the tool calls that were refused and the Claude session id. --wait waits up to S
 #       seconds for a running one to end.
 #   tower ask list [--json]
 #       Every kept run, newest first: id, state, dir, the question's first
 #       line (tab-separated).
 #
-# The Claude it starts may only read (see ask-exec.sh), and nothing of it is
-# left but the question and the answer under ~/.claude-tower/ask. Exit 2 for
-# a usage error, 1 for an unknown run.
+# The Claude it starts may read and edit files but is asked nothing: other
+# calls needing approval are refused (see ask-exec.sh). Tower keeps no
+# session of it, only the question and the answer under ~/.claude-tower/ask;
+# Claude keeps its transcript (the session id is in the record). Exit 2 for a
+# usage error, 1 for an unknown run.
 
 set -uo pipefail
 
@@ -124,11 +126,12 @@ cmd_start() {
 # Print run $1 as JSON.
 _show_json() {
     local run="$ASK_DIR/$1" f
-    local question="" dir="" answer="" denied="" started="" finished="" limit=""
+    local question="" dir="" answer="" denied="" started="" finished="" limit="" session=""
     [[ -f "$run/question" ]] && question=$(<"$run/question")
     [[ -f "$run/answer" ]] && answer=$(<"$run/answer")
     [[ -f "$run/denied" ]] && denied=$(<"$run/denied")
     _ask_read "$run/dir" && dir="$ASK_LINE"
+    _ask_read "$run/session" && session="$ASK_LINE"
     for f in started finished timeout; do
         _ask_read "$run/$f" || continue
         [[ "$ASK_LINE" =~ ^[0-9]+$ ]] || continue
@@ -141,13 +144,14 @@ _show_json() {
     jq -n --arg id "$1" --arg state "$ASK_STATE" --arg dir "$dir" \
         --arg question "$question" --arg answer "$answer" --arg denied "$denied" \
         --arg started "$started" --arg finished "$finished" --arg limit "$limit" \
-        --arg now "$(date +%s)" '
+        --arg session "$session" --arg now "$(date +%s)" '
         def num: if . == "" then null else tonumber end;
         {id: $id, state: $state, dir: $dir, question: $question,
          answer: (if $state == "running" then null else $answer end),
          denied: ($denied | split("\n") | map(select(length > 0))),
          started: ($started | num), finished: ($finished | num),
          timeout_seconds: ($limit | num),
+         session_id: (if $session == "" then null else $session end),
          elapsed_seconds: (if $started == "" then null
                            else (($finished | num) // ($now | num)) - ($started | num) end)}'
 }
@@ -197,6 +201,9 @@ cmd_show() {
     if [[ -s "$ASK_DIR/$id/denied" ]]; then
         printf '\nDenied:\n'
         sed 's/^/- /' "$ASK_DIR/$id/denied"
+    fi
+    if _ask_read "$ASK_DIR/$id/session"; then
+        printf '\nSession: %s\n' "$ASK_LINE"
     fi
     return 0
 }

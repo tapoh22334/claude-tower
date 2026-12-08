@@ -1,14 +1,17 @@
 #!/usr/bin/env bats
 # Acceptance for 008-instant-ask: `tower ask` puts one question to a
-# throwaway, read-only Claude and keeps only the question and the answer.
+# throwaway Claude that may read and edit files but is asked nothing. Tower
+# keeps no session of it, only the question and the answer; Claude keeps its
+# transcript.
 # Test names equal the scenario names in
 # value/008-instant-ask/acceptance/008-instant-ask.feature (the MCP scenarios
 # are in mcp-server/tests/test_tower_mcp.py).
 #
 # The real claude is never started: CLAUDE_TOWER_ASK_CLAUDE points at a fake
 # that records how it was started and prints a stream-json reply chosen by
-# FAKE_MODE. The behaviour against the real claude (refusals in dontAsk
-# mode, no transcript) was checked by hand when this was built (#208).
+# FAKE_MODE. The behaviour against the real claude (edits allowed, other
+# calls refused in dontAsk mode, CLAUDE.md read, transcript kept) was checked
+# by hand (#208).
 
 load 'test_helper'
 
@@ -31,7 +34,7 @@ cat >"$REC/stdin"
 env >"$REC/env"
 printf '%s\n' "$$" >"$REC/pid"
 text() { printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$1"; }
-echo '{"type":"system","subtype":"init"}'
+echo '{"type":"system","subtype":"init","session_id":"0f1e2d3c-aaaa-4bbb-8ccc-123456789abc"}'
 case "${FAKE_MODE:-ok}" in
     ok)
         text "読んでいます"
@@ -46,7 +49,7 @@ case "${FAKE_MODE:-ok}" in
         exec sleep 60
         ;;
     denied)
-        echo '{"type":"result","is_error":false,"result":"書けませんでした","permission_denials":[{"tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"touch hello.txt"}}]}'
+        echo '{"type":"result","is_error":false,"result":"テストは実行できませんでした","permission_denials":[{"tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"make test"}}]}'
         ;;
     fail)
         echo "API Error: overloaded" >&2
@@ -99,32 +102,33 @@ wait_run() {
     wait_run "$id"
 }
 
-@test "Claude はそのディレクトリで、読み取り用のツールだけを許され、会話記録を残さずに起動される" {
+@test "Claude はそのディレクトリで、ファイルの読み取りと編集を許され、承認の要るほかの操作は確認せずに拒否する設定で起動される" {
     id=$("$ASK" start "$PROJ" "設定はどこで決まりますか")
     wait_run "$id"
     [ "$(cat "$REC/cwd")" = "$PROJ" ]
     [ "$(cat "$REC/stdin")" = "設定はどこで決まりますか" ]
     args=$(cat "$REC/args")
     [[ "$args" == *$'--permission-mode\ndontAsk'* ]]
-    [[ "$args" == *$'--tools\nBash,Read,Grep,Glob'* ]]
-    [[ "$args" == *$'--allowedTools\nRead\nGrep\nGlob'* ]]
-    [[ "$args" == *--no-session-persistence* ]]
+    [[ "$args" == *$'--tools\nBash,Read,Grep,Glob,Edit,Write\n'* ]]
+    [[ "$args" == *$'--allowedTools\nRead\nGrep\nGlob\nEdit\nWrite\n'* ]]
     [[ "$args" == *$'-p\n'* ]]
-    [[ "$args" != *Write* && "$args" != *Edit* ]]
-    # The fence must not depend on the directory: no settings file (whose
-    # allow rules dontAsk would honour), no hooks, no MCP servers (#208).
-    [[ "$args" == *$'--setting-sources\n\n'* ]]
-    [[ "$args" == *$'--settings\n{"disableAllHooks":true}'* ]]
     [[ "$args" == *--strict-mcp-config* ]]
+    # An ordinary session otherwise (#208): the transcript is kept, and the
+    # settings, CLAUDE.md and hooks of the directory are loaded.
+    [[ "$args" != *--no-session-persistence* ]]
+    [[ "$args" != *--setting-sources* ]]
+    [[ "$args" != *disableAllHooks* ]]
+    [[ "$args" != *--bare* ]]
 }
 
-@test "Claude が答えると、状態が ok になり、問いと答えだけが記録に残る" {
+@test "Claude が答えると、状態が ok になり、問いと答えと会話記録の session id が記録に残る" {
     id=$("$ASK" start "$PROJ" "答えは?")
     wait_run "$id"
     run "$ASK" show "$id"
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = ok ]
     [[ "$output" == *"答えは 42 です"* ]]
+    [ "${lines[-1]}" = "Session: 0f1e2d3c-aaaa-4bbb-8ccc-123456789abc" ]
     [ "$(cat "$CLAUDE_TOWER_ASK_DIR/$id/question")" = "答えは?" ]
     [ ! -e "$CLAUDE_TOWER_ASK_DIR/$id/stream.jsonl" ]
     [ ! -e "$CLAUDE_TOWER_ASK_DIR/$id/stderr" ]
@@ -132,6 +136,7 @@ wait_run() {
     [ "$(jq -r .state <<<"$output")" = ok ]
     [ "$(jq -r .answer <<<"$output")" = "答えは 42 です" ]
     [ "$(jq -r .question <<<"$output")" = "答えは?" ]
+    [ "$(jq -r .session_id <<<"$output")" = "0f1e2d3c-aaaa-4bbb-8ccc-123456789abc" ]
 }
 
 @test "時間の上限を超えると、Claude が止められ、そこまでの答えが timeout の状態で読める" {
@@ -171,14 +176,14 @@ wait_run() {
 
 @test "拒否された操作が、答えに添えて返る" {
     export FAKE_MODE=denied
-    id=$("$ASK" start "$PROJ" "ファイルを作って")
+    id=$("$ASK" start "$PROJ" "テストを実行して")
     wait_run "$id"
     run "$ASK" show "$id"
     [ "${lines[0]}" = ok ]
     [[ "$output" == *"Denied:"* ]]
-    [[ "$output" == *"- Bash: touch hello.txt"* ]]
+    [[ "$output" == *"- Bash: make test"* ]]
     run "$ASK" show "$id" --json
-    [ "$(jq -r '.denied[0]' <<<"$output")" = "Bash: touch hello.txt" ]
+    [ "$(jq -r '.denied[0]' <<<"$output")" = "Bash: make test" ]
 }
 
 @test "Claude が失敗すると、状態が failed になり、理由が返る" {

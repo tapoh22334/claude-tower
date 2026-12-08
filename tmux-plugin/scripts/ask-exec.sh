@@ -3,27 +3,28 @@
 #
 # Usage: ask-exec.sh <run dir>     (started by scripts/ask.sh, detached)
 #
-# Nobody is there to approve anything, and the asker may use this without
-# asking the owner (#208), so the run is fenced to reading up front:
-# --permission-mode dontAsk refuses every tool call that is not
-# pre-approved, --tools offers only Bash and the read-only tools, and only
-# Read/Grep/Glob are pre-approved. Claude Code itself approves the shell
-# commands it judges read-only; any other call is refused, never asked.
-# --no-session-persistence keeps the Claude transcript off disk, so nothing
-# of the run outlives it but the question and answer this script writes.
+# Nobody is there to approve anything, so nothing is asked: with
+# --permission-mode dontAsk every tool call that is not pre-approved is
+# refused, never put to a prompt. Reading and editing files are pre-approved
+# (Read, Grep, Glob, Edit, Write); Claude Code itself approves the shell
+# commands it judges read-only, and the allow rules of the settings files
+# count as pre-approval, as they do in any session there. Anything else (a
+# build, a test run, a commit) is refused unless those rules allow it.
 #
-# The fence must not depend on the directory asked about. dontAsk counts the
-# allow rules of every settings file as pre-approval, and a project's
-# .claude/settings.local.json allowed `Bash(touch:*)` and `gh pr merge`: an
-# ask there wrote a file (checked with the real claude, #208). Its hooks ran
-# too (a SessionStart hook, claude-flow's daemon start). So no settings file
-# is loaded (--setting-sources with none), hooks are off, and no MCP server
-# is started. Authentication is not a setting (OAuth is read either way);
-# --bare would skip OAuth, which is why it is not used.
+# The run is an ordinary Claude session in every other way (#208): the user,
+# project and local settings are loaded, so are CLAUDE.md and the hooks, and
+# the transcript is kept under ~/.claude/projects like any other. What makes
+# it throwaway is what Tower does not do: no Tower session, no tmux pane, no
+# Navigator row. The owner asked for exactly that (#208): edits are allowed,
+# and what the run did stays on record.
+#
+# No MCP server is started (--strict-mcp-config): starting them would cost
+# every question its startup time, and Tower's own tools would come with
+# them, though operating Tower is what the asker must confirm with the owner.
 #
 # The stream (--output-format stream-json) is kept while the run goes, so a
 # run stopped at its time limit still hands back what Claude had written.
-# It is removed once the answer is out.
+# It is removed once the answer is out; the transcript has the whole run.
 
 set -uo pipefail
 
@@ -47,7 +48,8 @@ _ask_read "$run/timeout" && limit="$ASK_LINE"
 
 context="You are answering one question put to you through claude-tower's \`ask\`, usually by another Claude session working elsewhere.
 - You run non-interactively. Nobody will answer questions or approve prompts.
-- Only reading is allowed: Read, Grep, Glob and read-only shell commands. Anything that writes or needs approval is refused, so do not try to edit files, run builds or tests, or commit.
+- You may read and edit files (Read, Grep, Glob, Edit, Write) and run read-only shell commands. Any other call that would need approval is refused, never asked: do not rely on running builds or tests, or on committing, unless the project's settings allow them.
+- Change files only when the question asks for a change. Say in the answer which files you changed.
 - The asker does not share your context. Make the answer self-contained and concise, and cite file paths (with line numbers where it helps).
 - If reading cannot settle something, say what is unknown instead of guessing.
 - You have about ${limit} seconds; answer once you know enough rather than exploring everything.
@@ -57,12 +59,9 @@ args=(
     -p
     --output-format stream-json
     --verbose
-    --no-session-persistence
     --permission-mode dontAsk
-    --tools "Bash,Read,Grep,Glob"
-    --allowedTools Read Grep Glob
-    --setting-sources ""
-    --settings '{"disableAllHooks":true}'
+    --tools "Bash,Read,Grep,Glob,Edit,Write"
+    --allowedTools Read Grep Glob Edit Write
     --strict-mcp-config
     --append-system-prompt "$context"
 )
@@ -130,6 +129,7 @@ is_error=true
 result_text=""
 partial=""
 denied=""
+session=""
 if ((have_jq)) && [[ -s "$run/stream.jsonl" ]]; then
     # A file, not $(...)|grep: a match test on a pipe can fail at random
     # under pipefail.
@@ -137,6 +137,8 @@ if ((have_jq)) && [[ -s "$run/stream.jsonl" ]]; then
     is_error=$(_stream 'select(.type == "result") | (.is_error // false) | tostring' | tail -n 1)
     result_text=$(_stream 'select(.type == "result") | (.result // "")')
     partial=$(_stream 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text')
+    # The session id names the transcript, kept like any other session's.
+    session=$(_stream 'select(.session_id? != null) | .session_id' | tail -n 1)
     denied=$(_stream 'select(.type == "result") | (.permission_denials // [])[] |
         .tool_name + ": " + ((.tool_input.command // .tool_input.file_path // (.tool_input | tostring)) | tostring)')
 fi
@@ -165,6 +167,7 @@ fi
 
 printf '%s\n' "$answer" >"$run/answer"
 [[ -n "$denied" ]] && printf '%s\n' "$denied" >"$run/denied"
+[[ "$session" =~ ^[0-9a-f-]+$ ]] && printf '%s\n' "$session" >"$run/session"
 rm -f "$run/stream.jsonl" "$run/stderr" "$run/timed_out"
 printf '%s\n' "$status" >"$run/status"
 exit 0

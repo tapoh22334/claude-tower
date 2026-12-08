@@ -13,7 +13,7 @@
 #   rename      Set or clear a session's Navigator display name
 #   done        Mark a session done with a summary (or show / clear it)
 #   open        Start a new session in a directory (optional initial prompt)
-#   ask         Put one question to a throwaway, read-only Claude in a directory
+#   ask         Put one question to a throwaway Claude in a directory
 #   project new Create a project directory, git init, start its first session
 #   project rm  Remove a project from the Navigator list
 #   delete      Delete session
@@ -82,11 +82,13 @@ Commands:
     --prompt-file PATH   First prompt from a file (- = stdin)
     --wait               With a prompt: also print delivered, needs_approval
                          (a start-up dialog waits for you) or timeout
-  ask start DIR Ask a throwaway, read-only Claude in DIR; prints a run id at once.
-                Nothing is left but the question and answer (~/.claude-tower/ask)
+  ask start DIR Ask a throwaway Claude in DIR; prints a run id at once.
+                It may read and edit files; anything needing approval is refused.
+                No Tower session is left: the record is ~/.claude-tower/ask
     --timeout S          Time limit, 1-900 seconds (default 300)
     --question-file PATH Question from a file (- = stdin); else the arguments
-  ask show ID   State (running, ok, timeout, failed), answer, refused calls
+  ask show ID   State (running, ok, timeout, failed), answer, refused calls,
+                and the Claude session id (its transcript is kept)
     --wait S      Wait up to S seconds for a running one
     --json        As JSON
   ask list      Every kept run, newest first (--json for JSON)

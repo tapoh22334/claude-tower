@@ -795,10 +795,10 @@ def test_read_session_cuts_a_message_over_5000_chars(fake_tower):
     assert text == "x" * 5000 + " …"
 
 
-def _ask_run(state, answer=None, denied=()):
+def _ask_run(state, answer=None, denied=(), session=None):
     return json.dumps({"id": "20261207-000000-1", "state": state, "dir": "/w/payments", "question": "q",
                        "answer": answer, "denied": list(denied), "started": 1, "finished": None,
-                       "timeout_seconds": 300, "elapsed_seconds": 4})
+                       "timeout_seconds": 300, "elapsed_seconds": 4, "session_id": session})
 
 
 def test_ask_project_returns_the_answer_when_it_comes_in_time(fake_tower, tmp_path, monkeypatch):
@@ -812,10 +812,11 @@ def test_ask_project_returns_the_answer_when_it_comes_in_time(fake_tower, tmp_pa
     (fake_tower.dir / "list.json").write_text(json.dumps(data))
     monkeypatch.setattr(tower_mcp, "_sleep", lambda s: None)
     (fake_tower.dir / "ask-0.json").write_text(_ask_run("running"))
-    (fake_tower.dir / "ask-last.json").write_text(_ask_run("ok", "答えは 42", ["Bash: touch x"]))
+    (fake_tower.dir / "ask-last.json").write_text(_ask_run("ok", "答えは 42", ["Bash: touch x"], "dc81abc6-40c1"))
     r = tower_mcp.ask_project("payments", "設定は\nどこ?", timeout_seconds=5000)
     assert r["done"] is True and r["state"] == "ok"
     assert r["answer"] == "答えは 42" and r["denied"] == ["Bash: touch x"]
+    assert r["session_id"] == "dc81abc6-40c1"
     assert f"ask start {proj} --timeout 900 --question-file -" in fake_tower.log.read_text()
     assert (fake_tower.dir / "question.txt").read_text() == "設定は\nどこ?"
 
@@ -832,6 +833,7 @@ def test_ask_project_hands_back_an_id_and_wait_for_ask_finishes_it(fake_tower, t
     assert "answer" not in r and "wait_for_ask" in r["note"]
     r = tower_mcp.wait_for_ask(r["id"], timeout_seconds=60)
     assert r["done"] is True and r["state"] == "timeout" and r["answer"] == "途中まで"
+    assert "session_id" not in r
 
 
 def test_ask_project_refuses_an_empty_question(fake_tower, tmp_path):

@@ -2,11 +2,11 @@
 # shellcheck shell=bash
 # ask.sh - The record of `tower ask` runs (value/008-instant-ask, #208).
 #
-# `tower ask` puts one question to a throwaway, read-only Claude in a
-# project directory and keeps nothing of it but the question and the answer:
-# no Tower session, no tmux pane, no Claude transcript. Each run is a
-# directory under ASK_DIR, named so that a plain glob lists them oldest
-# first:
+# `tower ask` puts one question (or one small request) to a throwaway
+# Claude in a project directory. Tower keeps no session, pane or Navigator
+# row of it, only this record of the question and the answer; Claude keeps
+# its transcript as for any session. Each run is a directory under ASK_DIR,
+# named so that a plain glob lists them oldest first:
 #
 #   <YYYYmmdd-HHMMSS>-<pid>[-n]/
 #     question   the question, as given
@@ -18,7 +18,8 @@
 #     exit       claude's exit code            │ written when
 #     answer     the answer, or the reason why │ the run ends
 #     denied     tool calls refused, one a line│ (status last:
-#     status     ok | timeout | failed         ┘ it marks the end)
+#     session    the Claude session id         │ it marks the end)
+#     status     ok | timeout | failed         ┘
 #
 # Separate from the `:` record (quick-cmd.sh) on purpose: an AI asking many
 # questions would otherwise push the person's `:` history out, and a failed
