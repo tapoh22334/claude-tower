@@ -67,7 +67,7 @@ if ! session_tmux has-session -t "=$SESSION" 2>/dev/null; then
 fi
 
 # "=" makes the id an exact match (tmux otherwise accepts a prefix, and a
-# cut-short id would read some other session). ":^" is the first window, where Claude runs; Tile/Tail add windows of
+# cut-short id would read some other session). ":^" is the first window, where Claude runs; Tile adds a window of
 # their own (see the note above pane_shows_working in claude-sessions.sh).
 # -J joins wrapped lines so a long line reads as one.
 screen=$(session_tmux capture-pane -t "=${SESSION}:^" -p -J -S -200 2>/dev/null) || {

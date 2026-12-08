@@ -559,7 +559,7 @@ nav_redirect_view() {
 }
 
 # ----------------------------------------------------------------------------
-# Handing the user back from a full-screen view (Tile, Tail)
+# Handing the user back from a full-screen view (Tile)
 #
 # A view runs as a window inside a real tower_* session, and the person is
 # attached to that session. The way back must not be `tmux attach-session`
@@ -2397,7 +2397,7 @@ send_to_session() {
 # ============================================================================
 # Interactive read loop guard
 # ============================================================================
-# Every view (list/tile/tail/queue) runs a `read -rsn1 -t <interval>` loop.
+# Every view (list/tile) runs a `read -rsn1 -t <interval>` loop.
 # That read normally either gets a key (exit 0) or times out (exit >128).
 # But if the controlling terminal vanishes — the tmux client/server died and
 # left this process orphaned — read hits EOF and returns exit 1 *instantly*,

@@ -159,11 +159,18 @@ _group_sorts_before() {
     [[ "$first" == "$a" ]]
 }
 
+# $1 = "notabs": leave the filter tabs (#213) out. They read every pane
+# (about 0.1 s a session), which only the background rebuild can afford;
+# the synchronous builds (the first frame, a lost cache) skip them and the
+# next background rebuild fills them in.
 build_session_list() {
+    local with_tabs=1
+    [[ "${1:-}" == notabs ]] && with_tabs=0
     SESSION_IDS=()
     SESSION_DISPLAYS=()
     SESSION_DIRS=()
     SESSION_HEADERS=()
+    SESSION_TAB=()
     BROKEN_START=-1
 
     local -a raw_ids=() raw_displays=() raw_dirs=()
@@ -193,7 +200,7 @@ build_session_list() {
     # Two passes. The first settles each row's state, icon and badges; the
     # second composes the rows, once the badge column's width (the widest
     # badge in the list) is known, so every title starts in one column.
-    local icon badges i
+    local icon badges i is_done
     local -a raw_icons=() raw_badges=() raw_starting=() raw_worktree=()
     local cwd dir
     local -a broken_icons=()
@@ -204,6 +211,18 @@ build_session_list() {
             mark_session_seen "$session_id"
         else
             init_session_seen "$session_id"
+        fi
+        # Asked once: the tab and the ✔ icon below both need it.
+        is_done=0
+        case "$state" in
+            dead | lost) ;;
+            *) session_done_current "$session_id" && is_done=1 ;;
+        esac
+        # The filter tab (#213), from the state as listed: newmsg below is
+        # this list's own overlay, not something session_attention knows.
+        if ((with_tabs)); then
+            nav_row_tab_for "$session_id" "$state" "$is_done"
+            [[ -n "$NAV_ROW_TAB" ]] && SESSION_TAB["$session_id"]=$NAV_ROW_TAB
         fi
 
         # Unread is a state, shown by the • left icon like any other.
@@ -247,7 +266,7 @@ build_session_list() {
         # A session that finished its work (#186) shows ✔ until the owner has
         # read its summary and removed it, over ✚ and whatever it is doing:
         # "finished, read me" is the one thing the row has to say.
-        if session_done_current "$session_id"; then
+        if ((is_done)); then
             icon="${NAV_C_DONE}${ICON_STATE_DONE}${NAV_C_NORMAL}"
         fi
         raw_ids+=("$session_id")
@@ -386,7 +405,7 @@ build_session_list() {
 # Get current selection index from state
 # _session_listed ID — is ID one of the rows this loop currently knows?
 # Distinguishes "selected something else" from "selected something new"
-# (an outside writer such as Tile or Tail), which get_selection_index
+# (an outside writer such as Tile), which get_selection_index
 # cannot: it answers 0 for both.
 _session_listed() {
     local want="$1" id

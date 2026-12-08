@@ -334,7 +334,7 @@ render_list() {
     elif [[ -n "${NAV_JUMP_ACTIVE:-}" ]]; then
         footer_line="${NAV_C_ACCENT}jump: project letter, then row letter  Esc:cancel${NAV_C_NORMAL}"
     else
-        footer_line="${NAV_C_DIM}j/k:nav ↵:open /:find f:jump a:add c:copy D:del t:tail w:queue ?:help :cmd${NAV_C_NORMAL}"
+        footer_line="${NAV_C_DIM}j/k:nav ↵:open Tab:filter /:find f:jump a:add c:copy D:del t:tile ?:help :cmd${NAV_C_NORMAL}"
     fi
 
     # Row budget for the body (session rows + group headers + separator).
@@ -353,11 +353,17 @@ render_list() {
     max_lines=$((term_height - 2 - header_rows - NAV_WRAPPED_ROWS))
     [[ $max_lines -lt 1 ]] && max_lines=1
 
+    # The second line is the tab bar (#213); it was a blank spacer before,
+    # so the height budget is unchanged.
+    _nav_tab_visibility "$selected_index"
+    _nav_tab_bar "$cols"
     output+="${header_line}${eol}\n"
-    output+="${eol}\n"
+    output+="${NAV_TAB_BAR}${eol}\n"
 
     if [[ ${#SESSION_IDS[@]} -eq 0 ]]; then
         output+="${NAV_C_DIM}(no sessions)${NAV_C_NORMAL}${eol}\n"
+    elif ((NAV_VISIBLE_ROWS == 0)); then
+        output+="${NAV_C_DIM}(nothing here — Tab for the next tab)${NAV_C_NORMAL}${eol}\n"
     else
         # Compose body lines first (group headers, separator, session rows)
         # so the height budget and "+N more" stay exact with headers in
@@ -367,8 +373,13 @@ render_list() {
         local -a body_lines=() body_idx=()
         local i display row jump="${NAV_JUMP_ACTIVE:-}" jump_budget=0
         [[ -z "$jump" ]] || jump_budget=$(($(_content_width) - 3))
+        local broken_rule=""
         for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
-            if [[ $BROKEN_START -ge 0 && $i -eq $BROKEN_START ]]; then
+            # A row the current tab filters out is not drawn at all; the
+            # rule above the broken rows goes with the first one shown.
+            ((NAV_VISIBLE[i])) || continue
+            if [[ $BROKEN_START -ge 0 && $i -ge $BROKEN_START && -z "$broken_rule" ]]; then
+                broken_rule=1
                 body_lines+=("${NAV_C_DIM}── unrecoverable ──${NAV_C_NORMAL}")
                 body_idx+=(-1)
             fi
@@ -461,7 +472,7 @@ show_help() {
     echo "    a          Add session (new ones start in the cursor's project)"
     echo "    c          Copy: new session that continues this conversation"
     echo "    D          Delete from Tower (transcript kept) / remove a project"
-    echo "    Tab/t/w    Tile / Tail (live output) / Queue (waiting on you)"
+    echo "    Tab/S-Tab  Filter: All/Ask/Reply/Done (finished or gone)   t  Tile"
     echo "    : text     Run text as a Claude instruction in the background;"
     echo "               ↑/↓ history, result on the right   :q quit   ? this help"
     echo ""

@@ -36,6 +36,8 @@ trap 'handle_script_error $LINENO "${BASH_SOURCE[0]:-}"' ERR
 
 # shellcheck source=../lib/nav/nav-render.sh
 source "$SCRIPT_DIR/../lib/nav/nav-render.sh"
+# shellcheck source=../lib/nav/nav-tabs.sh
+source "$SCRIPT_DIR/../lib/nav/nav-tabs.sh"
 # shellcheck source=../lib/nav/nav-build.sh
 source "$SCRIPT_DIR/../lib/nav/nav-build.sh"
 # shellcheck source=../lib/nav/nav-cache.sh

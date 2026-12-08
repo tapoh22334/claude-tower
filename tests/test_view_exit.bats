@@ -69,8 +69,8 @@ _stubs='
     [[ "$output" != *"detach-client"* ]]
 }
 
-@test "tile.sh and tail-view.sh no longer attach from inside their pane" {
-    run grep -n 'attach-session' "$PROJECT_ROOT/tmux-plugin/scripts/tile.sh" "$PROJECT_ROOT/tmux-plugin/scripts/tail-view.sh"
+@test "tile.sh no longer attaches from inside its pane" {
+    run grep -n 'attach-session' "$PROJECT_ROOT/tmux-plugin/scripts/tile.sh"
     [ "$status" -ne 0 ]
 }
 

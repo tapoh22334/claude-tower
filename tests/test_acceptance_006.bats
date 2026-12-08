@@ -468,9 +468,9 @@ _seed_run() {
     local s="$PROJECT_ROOT/tmux-plugin/scripts" l="$PROJECT_ROOT/tmux-plugin/lib/nav"
     # The list hands : to the prompt and has no q branch.
     grep -q 'quick_cmd_prompt "\$selected_index"' "$l/nav-loop.sh"
-    run grep -nE '^\s+q( \| Q)?\)' "$l/nav-loop.sh" "$s/queue-view.sh" "$s/tail-view.sh" "$s/tile.sh"
+    run grep -nE '^\s+q( \| Q)?\)' "$l/nav-loop.sh" "$s/tile.sh"
     [ "$status" -ne 0 ]
-    run grep -n 'quit_navigator' "$s/queue-view.sh" "$s/tail-view.sh" "$s/tile.sh"
+    run grep -n 'quit_navigator' "$s/tile.sh"
     [ "$status" -ne 0 ]
 }
 

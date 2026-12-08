@@ -138,37 +138,3 @@ _tile_key() {
     done
     [ "$(cat "$CLAUDE_TOWER_NAV_STATE_DIR/selected")" = "tower_00000002-0000-4000-8000-000000000000" ]
 }
-
-# Tail shares the launch shape and the exit path; pin the same two things.
-_launch_tail() {
-    TMUX= tmux -L "$SESSION_SOCKET" new-window -d -t "$(_first)" -n tower-tail \
-        -e "CLAUDE_TOWER_NAV_SOCKET=$NAV_SOCKET" \
-        -e "CLAUDE_TOWER_SESSION_SOCKET=$SESSION_SOCKET" \
-        -e "CLAUDE_TOWER_NAV_STATE_DIR=$CLAUDE_TOWER_NAV_STATE_DIR" \
-        -e "CLAUDE_TOWER_METADATA_DIR=$CLAUDE_TOWER_METADATA_DIR" \
-        -e "CLAUDE_PROJECTS_DIR=$CLAUDE_PROJECTS_DIR" \
-        -e "TMUX_TMPDIR=$TMUX_TMPDIR" \
-        -e "TOWER_TERM_COLS=" -e "TOWER_TERM_LINES=" \
-        "$PROJECT_ROOT/tmux-plugin/scripts/tail-view.sh"
-    local i
-    for ((i = 0; i < 50; i++)); do
-        TMUX= tmux -L "$SESSION_SOCKET" capture-pane -t "$(_first):tower-tail" -p 2>/dev/null | grep -q "Tail" && return 0
-        sleep 0.1
-    done
-    return 1
-}
-
-@test "tail: draws inside a real pane and Enter keeps the list's selection" {
-    _make_sessions 3
-    local second="tower_00000002-0000-4000-8000-000000000000"
-    echo "$second" >"$CLAUDE_TOWER_NAV_STATE_DIR/selected"
-    _launch_tail
-    TMUX= tmux -L "$SESSION_SOCKET" send-keys -t "$(_first):tower-tail" Enter
-    local i
-    for ((i = 0; i < 30; i++)); do
-        TMUX= tmux -L "$SESSION_SOCKET" list-windows -t "$(_first)" -F '#{window_name}' | grep -qx tower-tail || break
-        sleep 0.1
-    done
-    ! TMUX= tmux -L "$SESSION_SOCKET" list-windows -t "$(_first)" -F '#{window_name}' | grep -qx tower-tail
-    [ "$(cat "$CLAUDE_TOWER_NAV_STATE_DIR/selected")" = "$second" ]
-}

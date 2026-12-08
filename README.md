@@ -80,7 +80,8 @@ highlighted session (resuming it first if it is dormant), `Escape` comes back.
 | `a` | Add a session — pick a running one, or start a new one (defaults to the cursor's project) |
 | `c` | Copy: a new session that continues this conversation (`claude --resume --fork-session`); the original is untouched |
 | `D` | Unregister (the directory is left alone) |
-| `Tab` `t` `w` | Tile / Tail / Queue view |
+| `Tab` / `Shift-Tab` | Filter the list: All / Ask / Reply / Done (below) |
+| `t` | Tile view |
 | `:` | Command line: an instruction for Claude, run in the background (below); `:q` quits |
 | `?` | Help |
 
@@ -148,20 +149,29 @@ did nothing. `◐` appears the instant you add, copy or resume a session — bef
 Claude has written anything to read a real state from — and `⌫` marks the row
 you are deleting while the delete runs.
 
-### The three multi-session views
+### Filter tabs
 
-**Tile** (`Tab`) — a grid of every session. Refreshes on `r`.
-**Tail** (`t`) — the end of each conversation, stacked and refreshing: the
-queue's sessions first, then the most recently active. Needs `jq`; without it,
-or before a session has a transcript, a block shows the pane's last lines.
-**Queue** (`w`) — only what is waiting on you, most recent wait first. A session
-held at a permission prompt or a question shows what it asks (`Bash: make test`,
-the question's text); one waiting for a prompt shows its title. Runs in the
-list pane itself: `j`/`k` there move the view pane to that session, `Enter`
-returns to the list with the cursor on it.
+`Tab` and `Shift-Tab` step through four tabs over the same list; the line
+under the header shows each tab's count.
 
-Tile to choose, Tail to watch, Queue to work through. All return with `Enter`,
-`Tab`, or `1`-`9`.
+- **All** — every row.
+- **Ask** — a permission prompt, a question or the folder-trust dialog is on
+  the screen.
+- **Reply** — the turn ended and nothing runs: waiting for your next
+  instruction.
+- **Done** — marked done (✔), or its directory or transcript is gone (✗ / ?):
+  read it and close it with `D`.
+
+A filtered tab keeps the project rows of the sessions it shows, and every key
+works on it as on All. The row under the cursor stays until the cursor leaves
+it, even after it stops matching. `/`, `f`, `n` and `N` go back to All, since
+they look through every row. The tabs are worked out by the background
+refresh, so a change shows within a few seconds.
+
+### Tile
+
+**Tile** (`t`) — a grid of every session. Refreshes on `r`; `Enter`, `Tab` or
+`1`-`9` return to the list.
 
 ### Command line
 

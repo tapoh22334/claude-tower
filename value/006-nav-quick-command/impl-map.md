@@ -16,7 +16,7 @@ engine: native(superpowers TDD)
 | REQ-006-010 | lib/nav/nav-quick-cmd.sh `_quick_cmd_close`、`_quick_cmd_show_pos`(位置 -1)、scripts/navigator-view.sh(`last_attached` が変わるので再び attach する) | test_acceptance_006.bats |
 | REQ-006-011 | lib/nav/nav-quick-cmd.sh `quick_cmd_prompt`(開いたときに `quick_cmd_mark_seen`) | test_acceptance_006.bats |
 | REQ-006-012 | lib/nav/nav-quick-cmd.sh `quick_cmd_prompt`(入力全体が `q` のときだけ `quit_navigator`) | test_acceptance_006.bats |
-| REQ-006-013 | lib/nav/nav-loop.sh、scripts/queue-view.sh、scripts/tail-view.sh、scripts/tile.sh(`q` の分岐と、それだけが使っていた終了の仕組みを削除) | test_acceptance_006.bats、test_queue_view.bats |
+| REQ-006-013 | lib/nav/nav-loop.sh、scripts/tile.sh(Queue と Tail は #213 で削除。`q` の分岐と、それだけが使っていた終了の仕組みを削除) | test_acceptance_006.bats |
 | REQ-006-014 | lib/nav/nav-render.sh `show_help`、README.md | test_acceptance_006.bats、test_nav_keys.bats |
 | REQ-006-020 | lib/nav/nav-quick-cmd.sh `quick_cmd_prompt`(Esc・空の Backspace) | test_acceptance_006.bats |
 | REQ-006-021 | lib/nav/nav-quick-cmd.sh `quick_cmd_prompt`(空白だけの Enter) | test_acceptance_006.bats |

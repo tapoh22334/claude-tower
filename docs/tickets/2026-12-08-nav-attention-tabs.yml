@@ -1,0 +1,29 @@
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-08-nav-attention-tabs.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: nav-attention-tabs
+    issue: 213
+    title: Navigator の一覧を Tab で絞り込み、確認待ち・返信待ち・閉じてよいセッションだけを表示できるようにする
+    body: |
+      ## やること
+      利用者は Queue と Tail を使っていない。Queue は一覧とは別の画面で、行を選んで一覧に戻ることしかできない。そのため、待っているセッションを見つけても、操作するには一覧に戻る必要がある。また、Queue は待ちの判定に `get_wait_state` を使っており、MCP が使う `session_attention`(#174)と判定結果が食い違うことがある。完了の印(#186)も参照していないため、閉じてよいセッションを抽出する手段がない。
+
+      Navigator の一覧に絞り込みのタブを追加し、Tab で切り替えられるようにする。Queue と Tail は削除する。
+
+      ## 設計判断
+      - **タブは All・Ask・Reply・Done の 4 つにする。** Ask は `needs_approval`、Reply は `needs_reply`、Done は完了の印が付いたセッションと、ディレクトリや会話の記録が消えたセッションである。完了の印が付いたセッションは Reply に入れず、Done にだけ入れる。
+      - **絞り込みは描画と移動だけに適用し、一覧の配列は絞り込まない。** 楽観的な編集は一覧の配列をキャッシュに書き戻すため、配列を絞り込むとキャッシュから行が消える。
+      - **判定は一覧の構築(バックグラウンド)で `session_attention` を呼んで決め、キャッシュに載せる。** キー操作のたびに画面の内容を取得しない。
+      - **Tile のキーを t に変更する。** Tab をタブの切り替えに使うためである。
+
+      ## 完了条件
+      - [ ] Tab で All → Ask → Reply → Done → All の順に、Shift-Tab で逆の順にタブが切り替わる
+      - [ ] Ask・Reply・Done では、該当するセッションと、それを含むプロジェクトの行だけが表示され、j/k は表示された行だけを移動する
+      - [ ] タブを絞り込んだまま、Enter・D などの操作がカーソルの行に対して実行される。該当する行がないタブでは、行に対する操作は何もしない
+      - [ ] 見出しに各タブの件数が表示される
+      - [ ] Queue と Tail(`w` と `t` の画面)が削除され、Tile は `t` で開く

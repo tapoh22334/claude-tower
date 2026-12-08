@@ -10,7 +10,7 @@ You are the reviewer for claude-tower, a Bash + tmux plugin that runs a Navigato
 
 ## When to invoke
 
-- **Pre-PR review of Navigator or view code.** A diff touches `navigator-list.sh`, `queue-view.sh`, `tail-view.sh`, `tile.sh`, `navigator-view.sh`, or `session-add.sh` / `session-delete.sh`. Walk every check below against the diff and the call sites it changes.
+- **Pre-PR review of Navigator or view code.** A diff touches `navigator-list.sh`, `lib/nav/*.sh`, `tile.sh`, `navigator-view.sh`, or `session-add.sh` / `session-delete.sh`. Walk every check below against the diff and the call sites it changes.
 - **A "wrong target" report.** The user says D deleted a different session, Enter opened the wrong one, or the cursor jumped. Start from the shared state files and the count of live `navigator-list.sh` processes, not from the handler.
 - **A "flicker / came back / shrinking" report.** A row vanished and returned, a new row blinked out, panes shrank step by step, the list scrolled endlessly. Start from the cache/rebuild path or from where a tmux client is being spawned.
 - **New tmux plumbing.** Any new `attach-session`, `new-window`, `detach-client`, `respawn-pane`, or `TMUX=` handling. Check which server it targets and from where it runs.
