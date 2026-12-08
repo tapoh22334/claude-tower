@@ -157,7 +157,7 @@ get_session_activity() {
 
 # Every capture of Claude's pane below targets "<session>:^", the session's
 # first window, where new-session started Claude. A bare session target
-# means the CURRENT window, and Tile/Tail add their own window to a
+# means the CURRENT window, and Tile adds its own window to a
 # tower_* session and make it current, so a bare target read the view
 # instead of Claude. ":^" rather than ":0": base-index is the user's to
 # set, and a window name after ":" has been mangled before. Written inline,

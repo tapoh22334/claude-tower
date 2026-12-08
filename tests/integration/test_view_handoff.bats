@@ -77,15 +77,6 @@ _handoff_targets() {
     [ "$target" = "$holder" ]
 }
 
-@test "switch_to_tail: the tail window lands on the session the user is attached to" {
-    _handoff_targets switch_to_tail "tower-tail"
-    [ "$status" -eq 0 ]
-    local target="${output%%|*}" holder="${output##*|}"
-    [ -n "$target" ]
-    [ -n "$holder" ]
-    [ "$target" = "$holder" ]
-}
-
 
 @test "switch_to_tile: with no sessions at all, nothing is created and nothing crashes" {
     TMUX= tmux -L "$SESSION_SOCKET" kill-server 2>/dev/null || true

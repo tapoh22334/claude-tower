@@ -22,14 +22,11 @@ move_selection() {
     local current_index="$2"
     local new_index
 
-    if [[ "$direction" == "down" ]]; then
-        new_index=$((current_index + 1))
-        [[ $new_index -ge ${#SESSION_IDS[@]} ]] && new_index=0
-    else
-        new_index=$((current_index - 1))
-        [[ $new_index -lt 0 ]] && new_index=$((${#SESSION_IDS[@]} - 1))
-        [[ $new_index -lt 0 ]] && new_index=0
-    fi
+    # The next row the current tab shows, wrapping (#213). On All that is
+    # simply the next row.
+    _nav_tab_step "$direction" "$current_index"
+    new_index=$NAV_TAB_STEP
+    ((new_index >= ${#SESSION_IDS[@]} || new_index < 0)) && new_index=0
 
     if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
         local new_session="${SESSION_IDS[$new_index]}"
@@ -100,29 +97,32 @@ _drain_moves() {
     done
 }
 
-# Go to first session
-go_first() {
+# Go to the first / last row the current tab shows ($2 = the cursor, kept
+# where it is when the tab shows nothing).
+_go_edge() {
+    local which="$1" current="${2:-0}"
+    NAV_NEW_INDEX=$current
     if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
-        set_nav_selected "${SESSION_IDS[0]}"
-        signal_view_moved
-    fi
-    NAV_NEW_INDEX=0
-    echo 0
-}
-
-# Go to last session
-go_last() {
-    if [[ ${#SESSION_IDS[@]} -gt 0 ]]; then
-        local last_index=$((${#SESSION_IDS[@]} - 1))
-        set_nav_selected "${SESSION_IDS[$last_index]}"
-        signal_view_moved
-        NAV_NEW_INDEX="$last_index"
-        echo "$last_index"
+        if [[ "$(nav_tab)" == all ]]; then
+            NAV_TAB_PICK=0
+            [[ "$which" == last ]] && NAV_TAB_PICK=$((${#SESSION_IDS[@]} - 1))
+        else
+            _nav_tab_visibility -1
+            _nav_tab_pick "$which"
+        fi
+        if ((NAV_TAB_PICK >= 0)); then
+            NAV_NEW_INDEX=$NAV_TAB_PICK
+            set_nav_selected "${SESSION_IDS[$NAV_NEW_INDEX]}"
+            signal_view_moved
+        fi
     else
         NAV_NEW_INDEX=0
-        echo 0
     fi
+    echo "$NAV_NEW_INDEX"
 }
+
+go_first() { _go_edge first "${1:-0}"; }
+go_last() { _go_edge last "${1:-0}"; }
 
 # ============================================================================
 # Main Loop
@@ -192,7 +192,7 @@ main_loop() {
     # Initial build is synchronous so the first frame is correct, then seed
     # the cache from it. From here on the refresh tick only loads the cache
     # and rebuilds in the background, never on the input thread.
-    build_session_list
+    build_session_list notabs
     _serialize_session_state >"$(_session_cache_file)" 2>/dev/null || true
 
     # A respawned list loop starts with NAV_IN_VIEW empty even when the
@@ -256,6 +256,35 @@ main_loop() {
             # i is Enter (vim's "insert": go type into the session), on
             # every kind of row.
             [[ "$key" == i ]] && key=""
+            # Tab / Shift-Tab switch the filter tab (#213). Shift-Tab is
+            # ESC [ Z, so the escape is read here, ahead of every other key;
+            # anything else it turns out to be is handed on below.
+            if [[ "$key" == $'\x1b' ]]; then
+                nav_read_escape
+                case "$NAV_ESC_SEQ" in
+                    '[Z')
+                        nav_tab_cycle prev "$selected_index"
+                        selected_index=$NAV_NEW_INDEX
+                        continue
+                        ;;
+                    '[B' | OB) key=j ;;
+                    '[A' | OA) key=k ;;
+                    *) continue ;;
+                esac
+            fi
+            if [[ "$key" == $'\t' ]]; then
+                nav_tab_cycle next "$selected_index"
+                selected_index=$NAV_NEW_INDEX
+                continue
+            fi
+            # A tab that shows nothing leaves the cursor on a hidden row;
+            # a key that acts on the row must not act on that one.
+            if nav_tab_empty "$selected_index"; then
+                case "$key" in
+                    / | : | f | t | '?') ;;
+                    *) continue ;;
+                esac
+            fi
             # r starts the dormant sessions under the cursor: the session on
             # a session row, the project's on a project row. One meaning on
             # every row, so it comes before the project-row keys.
@@ -263,6 +292,16 @@ main_loop() {
                 start_under_cursor "${SESSION_IDS[$selected_index]:-}"
                 selected_index=$(get_selection_index)
                 continue
+            fi
+            # Search and jump look through every row, so they show every
+            # row: a match on a row the tab hides would be invisible.
+            if [[ "$key" == "/" || "$key" == f || "$key" == n || "$key" == N ]]; then
+                nav_tab_reset
+            fi
+            # `:` takes the cursor's row as its context; on a parked tab that
+            # row is hidden, so show it (All) rather than act on it unseen.
+            if [[ "$key" == ":" ]] && ((NAV_TAB_PARKED)); then
+                nav_tab_reset
             fi
             # Search keys come before the project-row keys: as in vim, n/N
             # always mean next/prev match, on every kind of row.
@@ -303,21 +342,9 @@ main_loop() {
                 continue
             fi
             case "$key" in
-                j | $'\x1b')
-                    # Handle arrow keys
-                    if [[ "$key" == $'\x1b' ]]; then
-                        nav_read_escape
-                        case "$NAV_ESC_SEQ" in
-                            '[B' | OB) key="j" ;; # Down
-                            '[A' | OA) key="k" ;; # Up
-                            *) continue ;;
-                        esac
-                    fi
-                    if [[ "$key" == "j" ]]; then
-                        move_selection "down" "$selected_index" >/dev/null
-                    else
-                        move_selection "up" "$selected_index" >/dev/null
-                    fi
+                j)
+                    # Arrow keys arrive here as j/k (read above).
+                    move_selection "down" "$selected_index" >/dev/null
                     _drain_moves "$NAV_NEW_INDEX"
                     selected_index=$NAV_NEW_INDEX
                     ;;
@@ -327,11 +354,11 @@ main_loop() {
                     selected_index=$NAV_NEW_INDEX
                     ;;
                 g)
-                    go_first >/dev/null
+                    go_first "$selected_index" >/dev/null
                     selected_index=$NAV_NEW_INDEX
                     ;;
                 G)
-                    go_last >/dev/null
+                    go_last "$selected_index" >/dev/null
                     selected_index=$NAV_NEW_INDEX
                     ;;
                 '') # Enter: open the session, resuming a dormant one first
@@ -388,28 +415,10 @@ main_loop() {
                     fi
                     _return_from_subflow
                     ;;
-                $'\t') # Tab key
-                    switch_to_tile || true
-                    ;;
                 t)
-                    switch_to_tail || true
-                    ;;
-                w)
-                    # Foreground sub-flow in this pane. On return, the cursor
-                    # follows whatever the queue left in the selection file,
-                    # so the row the user picked there is the row under the
-                    # cursor here — screen and state agree.
-                    switch_to_queue || true
-                    _return_from_subflow
-                    # The list arrays are as old as the moment w was pressed;
-                    # the cache may have moved on (a rebuild finished, a
-                    # session was added from the CLI) and the queue can have
-                    # picked a row the arrays do not hold yet. Reload before
-                    # looking the selection up, then make sure the view pane
-                    # shows the same session the cursor is on.
-                    _load_session_state || true
-                    selected_index=$(get_selection_index)
-                    signal_view_update_async
+                    # Tab is the filter tab now (#213); Tile moved here from
+                    # it when Tail went away.
+                    switch_to_tile || true
                     ;;
                 '?')
                     show_help
@@ -441,11 +450,11 @@ main_loop() {
             # The size is cached between frames (#205); a resize the WINCH
             # trap missed is caught here within a refresh.
             _nav_term_size_stale
-            _load_session_state || build_session_list
+            _load_session_state || build_session_list notabs
             _spawn_background_rebuild
             _quick_cmd_refresh_status
 
-            # A view (Tile/Tail) may have moved the selection while this loop
+            # A view (Tile) may have moved the selection while this loop
             # sat detached; it writes the file, not our index. Follow it, or
             # the highlight and the id D/Enter act on disagree.
             local synced
@@ -462,13 +471,19 @@ main_loop() {
                         signal_view_update_async
                     fi
                 else
-                    # An outside writer (Tile, Tail, Queue) selected a session this
+                    # An outside writer (Tile) selected a session this
                     # list has not seen yet. get_selection_index would answer
                     # 0 and the highlight would jump to the first row while
                     # Enter/D act on the new id. Hold the highlight and fetch
                     # the row now instead of waiting for the next cool-off.
                     _spawn_background_rebuild force
                 fi
+            fi
+
+            # A tab that matched nothing when chosen takes the cursor to
+            # its first row once one arrives.
+            if nav_tab_unpark; then
+                selected_index=$NAV_NEW_INDEX
             fi
 
             # Clamp selection

@@ -125,7 +125,7 @@ _tower_count() { session_tmux list-sessions -F '#{session_name}' 2>/dev/null | g
     [ "$status" -eq 0 ]
     run bash -c 'export CLAUDE_TOWER_METADATA_DIR="'"$CLAUDE_TOWER_METADATA_DIR"'" CLAUDE_TOWER_NAV_STATE_DIR="'"$CLAUDE_TOWER_NAV_STATE_DIR"'" CLAUDE_PROJECTS_DIR="'"$CLAUDE_PROJECTS_DIR"'" CLAUDE_TOWER_SESSION_SOCKET="'"$CLAUDE_TOWER_SESSION_SOCKET"'" CLAUDE_TOWER_NAV_SOCKET="'"$CLAUDE_TOWER_NAV_SOCKET"'"
         source "'"$PROJECT_ROOT"'/tmux-plugin/lib/common.sh" 2>/dev/null
-        for f in tile.sh tail-view.sh queue-view.sh; do
+        for f in tile.sh; do
             eval "$(sed -n "/^_seed_selection() {/,/^}/p" "'"$PROJECT_ROOT"'/tmux-plugin/scripts/$f")" 2>/dev/null || true
             SESSION_IDS=(); QUEUE_IDS=(); SELECTED_ID=""; selected_index=0; CURSOR=0
             _seed_selection 2>/dev/null || true

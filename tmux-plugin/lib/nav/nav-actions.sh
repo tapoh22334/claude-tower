@@ -469,8 +469,7 @@ restore_selected() {
     return 1
 }
 
-# Switch to Tile mode
-# Hand the terminal over to one of the full-screen views (tile/tail/queue).
+# Hand the terminal over to the full-screen Tile view.
 #
 # The view runs as a window on the session server, and we detach the
 # Navigator so the user lands on it. Both halves must name the SAME session:
@@ -509,29 +508,6 @@ _switch_to_view() {
 switch_to_tile() {
     info_log "Switching to Tile mode"
     _switch_to_view "tower-tile" "$SCRIPT_DIR/tile.sh"
-}
-
-# Switch to Tail view (live multi-session output follow)
-switch_to_tail() {
-    info_log "Switching to Tail mode"
-    _switch_to_view "tower-tail" "$SCRIPT_DIR/tail-view.sh"
-}
-
-# Queue mode (sessions awaiting your action, most recent wait first).
-#
-# Unlike Tile and Tail, the queue is a way of looking at the same list, so it
-# runs in THIS pane as a foreground sub-flow — the same shape as the help
-# screen or the add prompt — and the view pane keeps following the shared
-# selection while the user moves through it. Nothing is created on the
-# session server and no client is attached from inside a pane, which is what
-# made the old window-based queue nest the Navigator inside itself (#37).
-#
-# On return the selection file names the row the user chose there.
-switch_to_queue() {
-    info_log "Switching to Queue mode"
-    local rc=0
-    "$SCRIPT_DIR/queue-view.sh" || rc=$?
-    return "$rc"
 }
 
 # Quit Navigator

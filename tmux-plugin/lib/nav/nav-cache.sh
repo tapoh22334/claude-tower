@@ -108,6 +108,12 @@ _serialize_session_state() {
             "${SESSION_DIRS[$i]}" \
             "${SESSION_HEADERS[$i]}"
     done
+    # Filter tabs (#213), by id rather than by row: see nav-tabs.sh.
+    local id
+    # +(): an empty array is unbound under set -u on bash 4.3 and older.
+    for id in ${SESSION_TAB[@]+"${!SESSION_TAB[@]}"}; do
+        printf 'TAB %q %q\n' "$id" "${SESSION_TAB[$id]}"
+    done
 }
 
 # Load arrays from the cache file. Returns 1 if the cache is missing/empty so
@@ -118,8 +124,9 @@ _load_session_state() {
     [[ -s "$cache" ]] || return 1
 
     local -a ids=() disp=() dirs=() heads=()
+    local -A tabs=()
     local broken=-1 badge_w=0
-    local tag a b c d
+    local tag a b c d id
     while read -r tag rest; do
         case "$tag" in
             BROKEN_START) broken="$rest" ;;
@@ -133,6 +140,10 @@ _load_session_state() {
                 dirs+=("${f[2]}")
                 heads+=("${f[3]}")
                 ;;
+            TAB)
+                eval "local -a f=($rest)"
+                tabs[${f[0]}]="${f[1]}"
+                ;;
         esac
     done <"$cache"
 
@@ -140,6 +151,8 @@ _load_session_state() {
     SESSION_DISPLAYS=("${disp[@]}")
     SESSION_DIRS=("${dirs[@]}")
     SESSION_HEADERS=("${heads[@]}")
+    SESSION_TAB=()
+    for id in ${tabs[@]+"${!tabs[@]}"}; do SESSION_TAB["$id"]="${tabs[$id]}"; done
     BROKEN_START=$broken
     NAV_BADGE_W=$badge_w
     return 0
