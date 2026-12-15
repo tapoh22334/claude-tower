@@ -187,33 +187,40 @@ _json_line() {
 # The plain --json is kept for a few seconds and handed to every caller in
 # that time (#170, #207): Aquarium and the MCP server both poll it, and each
 # call worked the whole list out again, several seconds of CPU apiece.
-# CLAUDE_TOWER_LIST_JSON_TTL seconds, 0 to always build. The file's first line is
-# the epoch the build started at, so an answer is at most TTL seconds older
-# than the call plus one build. A change to the registry (a session added,
-# renamed, removed, marked done) touches the metadata directory, which then
-# reads newer than the cache, and the next call builds afresh.
+# CLAUDE_TOWER_LIST_JSON_TTL seconds after the build finished, 0 to always
+# build. A change to the registry (a session added, renamed, removed, marked
+# done) touches the metadata directory; one made after the build started
+# reads newer than the cache file, whose mtime is set to that start, and the
+# next call builds afresh.
 LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-3}"
 [[ "$LIST_JSON_TTL" =~ ^[0-9]+$ ]] || LIST_JSON_TTL=3
 list_json_cache="${TOWER_NAV_STATE_DIR:-/tmp/claude-tower}/list-json.cache"
-
-# Print the cached array and succeed when it is fresh. Builtins only.
-_serve_list_json_cache() {
-    local f="$list_json_cache" ts body
-    [[ -s "$f" ]] || return 1
-    [[ -d "$TOWER_METADATA_DIR" && "$TOWER_METADATA_DIR" -nt "$f" ]] && return 1
-    IFS= read -r ts <"$f" || return 1
-    [[ "$ts" =~ ^[0-9]+$ ]] || return 1
-    (($(_list_now) - ts <= LIST_JSON_TTL)) || return 1
-    IFS= read -r -d '' body <"$f" || true
-    # An offset, not ${body#*$'\n'}: see live_claude_id.
-    printf '%s' "${body:${#ts}+1}"
-    return 0
-}
+# Which sessions the answer is about: a probe pointed at another socket or
+# registry but at the default state directory must not answer for the real
+# one, nor be answered by it.
+list_json_key="${TOWER_SESSION_SOCKET:-}|${TOWER_METADATA_DIR:-}"
 
 _list_now() {
     if [[ -n "${EPOCHSECONDS:-}" ]]; then echo "$EPOCHSECONDS"; else date +%s; fi
 }
-# (A $(...) on bash 5: one fork per call, two calls per run.)
+
+# Print the cached array and succeed when it answers for this call: the same
+# sessions, built after the registry last changed, finished at most TTL
+# seconds ago.
+_serve_list_json_cache() {
+    local f="$list_json_cache" head key body done_at
+    [[ -s "$f" ]] || return 1
+    [[ -d "$TOWER_METADATA_DIR" && "$TOWER_METADATA_DIR" -nt "$f" ]] && return 1
+    { IFS= read -r head && IFS= read -r key; } <"$f" || return 1
+    [[ "$key" == "$list_json_key" ]] || return 1
+    done_at="${head#* }"
+    [[ "$done_at" =~ ^[0-9]+$ ]] || return 1
+    (($(_list_now) - done_at <= LIST_JSON_TTL)) || return 1
+    IFS= read -r -d '' body <"$f" || true
+    # An offset, not ${body#*$'\n'}: see live_claude_id.
+    printf '%s' "${body:${#head}+${#key}+2}"
+    return 0
+}
 
 if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_JSON_TTL > 0)); then
     _serve_list_json_cache && exit 0
@@ -222,12 +229,22 @@ if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_J
     # Built by this same script with the cache off, into a file published
     # by rename, so a reader never sees half an array.
     list_json_tmp="${list_json_cache}.$$"
-    if { printf '%s\n' "$list_json_started"; CLAUDE_TOWER_LIST_JSON_TTL=0 "${BASH:-bash}" "$0" --json; } >"$list_json_tmp" 2>/dev/null; then
-        mv -f "$list_json_tmp" "$list_json_cache" 2>/dev/null || true
-        _serve_list_json_cache && exit 0
+    if CLAUDE_TOWER_LIST_JSON_TTL=0 "${BASH:-bash}" "$0" --json >"$list_json_tmp.body" 2>/dev/null; then
+        # Cached only when every step works; the answer goes out either way,
+        # and is not built a second time.
+        if { printf '%s %s\n%s\n' "$list_json_started" "$(_list_now)" "$list_json_key" &&
+            cat "$list_json_tmp.body"; } >"$list_json_tmp" 2>/dev/null &&
+            touch -d "@$list_json_started" "$list_json_tmp" 2>/dev/null; then
+            mv -f "$list_json_tmp" "$list_json_cache" 2>/dev/null || rm -f "$list_json_tmp"
+        else
+            rm -f "$list_json_tmp"
+        fi
+        cat "$list_json_tmp.body"
+        rm -f "$list_json_tmp.body"
+        exit 0
     fi
-    rm -f "$list_json_tmp" 2>/dev/null
-    # Could not use the file (an unwritable state dir): build as before.
+    rm -f "$list_json_tmp" "$list_json_tmp.body" 2>/dev/null
+    # The cached build failed: build here as before, errors and all.
 fi
 
 if ((long || json || want_done)) || [[ -n "$want_state" ]]; then

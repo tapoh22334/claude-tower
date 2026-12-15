@@ -184,7 +184,13 @@ _load_session_state() {
 # So also require REBUILD_MIN_GAP seconds of quiet since the last rebuild
 # ENDED. The list still refreshes on its own; it just stops treating "as
 # often as physically possible" as the target.
-readonly REBUILD_MIN_GAP="${TOWER_REBUILD_MIN_GAP:-5}"
+#
+# 10 s rather than 5 (#170): only the list's own refresh waits for it. A
+# change made from the Navigator asks for its rebuild with "force" and is
+# shown at once by the optimistic edit, so keys and actions answer as fast
+# as before; a session going from working to waiting shows up to 5 s later.
+# At 77 sessions the 5 s gap kept a quarter of a core busy for that.
+readonly REBUILD_MIN_GAP="${TOWER_REBUILD_MIN_GAP:-10}"
 
 # Seconds now. EPOCHSECONDS is a bash 5 builtin; the project supports 4.0+
 # (and macOS still ships 3.2), so fall back to date on older shells. The

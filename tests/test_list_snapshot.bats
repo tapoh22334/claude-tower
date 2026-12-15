@@ -264,6 +264,46 @@ _outer() { local inner; tower_capture inner _out "in"; printf 'out(%s)' "$inner"
     [ "$(jq length <<<"$output")" -eq 2 ]
 }
 
+@test "list --json cache: the age counts from when the build finished" {
+    _live "$A"
+    export CLAUDE_TOWER_LIST_JSON_TTL=3
+    run --separate-stderr "$TOWER" list --json
+    local first="$output" f="$CLAUDE_TOWER_NAV_STATE_DIR/list-json.cache" head rest
+    # A build that started 60 s ago and finished just now.
+    head=$(head -1 "$f")
+    rest=$(tail -n +2 "$f")
+    printf '%s %s\n%s\n' "$((${head%% *} - 60))" "${head#* }" "$rest" >"$f"
+    touch -d "@$((${head%% *} - 60))" "$f"
+    touch -d "@$((${head%% *} - 120))" "$CLAUDE_TOWER_METADATA_DIR"
+    session_tmux kill-session -t "tower_$A"
+    run --separate-stderr "$TOWER" list --json
+    [ "$output" = "$first" ]
+}
+
+@test "list --json cache: a registry change made while it was built is not hidden" {
+    _live "$A"
+    export CLAUDE_TOWER_LIST_JSON_TTL=30
+    run --separate-stderr "$TOWER" list --json
+    local f="$CLAUDE_TOWER_NAV_STATE_DIR/list-json.cache" now
+    now=$(date +%s)
+    # The build began 10 s ago; the registry changed 5 s ago, mid-build.
+    touch -d "@$((now - 10))" "$f"
+    create_mock_metadata "tower_$B"
+    touch -d "@$((now - 5))" "$CLAUDE_TOWER_METADATA_DIR"
+    run --separate-stderr "$TOWER" list --json
+    [ "$(jq length <<<"$output")" -eq 2 ]
+}
+
+@test "list --json cache: another socket's answer is not handed out" {
+    _live "$A"
+    export CLAUDE_TOWER_LIST_JSON_TTL=30
+    run --separate-stderr "$TOWER" list --json
+    [ "$(jq length <<<"$output")" -eq 1 ]
+    CLAUDE_TOWER_SESSION_SOCKET="$CLAUDE_TOWER_SESSION_SOCKET-other" \
+        run --separate-stderr "$TOWER" list --json
+    [ "$(jq -r '.[0].state' <<<"$output")" = dormant ]
+}
+
 @test "list --json cache: TTL 0 builds every time" {
     _live "$A"
     export CLAUDE_TOWER_LIST_JSON_TTL=0

@@ -256,7 +256,8 @@ export CLAUDE_TOWER_NAV_SOCKET="claude-tower"
 export CLAUDE_TOWER_SESSION_SOCKET="claude-tower-sessions"
 export TOWER_TAIL_REFRESH=2            # tail/queue redraw interval
 export TOWER_QUEUE_REFRESH=2
-export TOWER_REBUILD_MIN_GAP=5         # quiet period between list rebuilds
+export TOWER_REBUILD_MIN_GAP=10        # quiet period between list rebuilds
+export CLAUDE_TOWER_LIST_JSON_TTL=3    # seconds `tower list --json` reuses its answer (0: never)
 export CLAUDE_TOWER_DEBUG=1            # verbose logging
 ```
 
