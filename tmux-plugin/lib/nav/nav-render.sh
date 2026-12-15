@@ -60,6 +60,16 @@ readonly NAV_MIN_WIDTH="${TOWER_LIST_MIN_WIDTH:-50}"
 # _reset_width_cache drops it when a new pass starts or the frame redraws.
 _NAV_WIDTH_CACHE=""
 _reset_width_cache() { _NAV_WIDTH_CACHE=""; }
+# _content_width into NAV_CONTENT_W, forking only when the width is not
+# cached yet (build_session_list caches it at its start). Call it bare.
+_content_width_into() {
+    if [[ -n "$_NAV_WIDTH_CACHE" ]]; then
+        NAV_CONTENT_W=$_NAV_WIDTH_CACHE
+    else
+        NAV_CONTENT_W=$(_content_width)
+        _NAV_WIDTH_CACHE=$NAV_CONTENT_W
+    fi
+}
 _content_width() {
     if [[ -n "$_NAV_WIDTH_CACHE" ]]; then
         echo "$_NAV_WIDTH_CACHE"
@@ -211,7 +221,10 @@ _compose_group_header() {
         # (forks / sessions started in plain terminals).
         header+=" ${NAV_C_EXTERNAL}⚡${extern}${NAV_C_NORMAL}"
     fi
-    rule_w=$(( $(_content_width) - $(str_display_width "$dname") - 4 ))
+    # Both widths without a fork: this runs once per project per rebuild.
+    _content_width_into
+    _str_display_width_set "$dname"
+    rule_w=$((NAV_CONTENT_W - STR_DISPLAY_W - 4))
     if ((extern > 0)); then rule_w=$((rule_w - 3)); fi
     if ((gone)); then rule_w=$((rule_w - 2)); fi
     if ((rule_w > 0)); then
@@ -257,9 +270,48 @@ _wrapped_rows_into() {
 }
 
 # Render session list (double-buffered to prevent flicker)
+# The last frame render_list drew, for a tick that only turns the spinner
+# (#226). Composing a frame is ~10 ms of bash over every row; the loop did it
+# four times a second while only one glyph changed. NAV_SPIN_ONLY is set by
+# the loop for exactly that tick and cleared by the next render_list, so
+# every other caller (keys, refreshes, sub-flows) composes a fresh frame.
+NAV_SPIN_ONLY=0
+_NAV_FRAME_OUT=""
+_NAV_FRAME_GLYPH=""
+_NAV_FRAME_KEY=""
+
+# Everything a frame is drawn from, besides the spinner. A tick reuses the
+# last frame only when this is what it was then, so a list swapped in or a
+# focus/size/tab/search change between ticks still gets a fresh frame.
+# Known limit: the glyph is swapped wherever it occurs, so a title that
+# itself contains one of the braille spinner glyphs turns with it.
+_render_key_into() {
+    nav_focus_into
+    NAV_RENDER_KEY="$1|$NAV_FOCUS|${NAV_TERM_COLS:-}|${NAV_TERM_LINES:-}|${TOWER_TERM_COLS:-}|${TOWER_TERM_LINES:-}"
+    NAV_RENDER_KEY+="|${NAV_TAB_INDEX:-}|${NAV_TAB_PARKED:-}|${NAV_TABS_READY:-}|${BROKEN_START:-}"
+    NAV_RENDER_KEY+="|${NAV_SEARCH_QUERY:-}|${NAV_SEARCH_MSG:-}|${NAV_JUMP_ACTIVE:-}"
+    NAV_RENDER_KEY+="|${NAV_QUICK_CMD_STATUS:-}|${NAV_QUICK_CMD_RUNNING:-}"
+    NAV_RENDER_KEY+="|${SESSION_IDS[*]+${SESSION_IDS[*]}}|${SESSION_DISPLAYS[*]+${SESSION_DISPLAYS[*]}}"
+    NAV_RENDER_KEY+="|${SESSION_HEADERS[*]+${SESSION_HEADERS[*]}}|${SESSION_TAB[*]+${SESSION_TAB[*]}}"
+}
+
 render_list() {
     local selected_index="$1"
     local term_height
+    local glyph="${SPINNER_FRAMES[$((SPIN_TICK % ${#SPINNER_FRAMES[@]}))]}"
+    if ((NAV_SPIN_ONLY)) && [[ -n "$_NAV_FRAME_OUT" ]] && ! ((_NAV_TERM_STALE)); then
+        NAV_SPIN_ONLY=0
+        _render_key_into "$selected_index"
+        if [[ "$NAV_RENDER_KEY" == "$_NAV_FRAME_KEY" ]]; then
+            # Nothing on screen turns: the frame is the one already drawn.
+            [[ "$_NAV_FRAME_OUT" == *"$_NAV_FRAME_GLYPH"* ]] || return 0
+            _NAV_FRAME_OUT="${_NAV_FRAME_OUT//"$_NAV_FRAME_GLYPH"/$glyph}"
+            _NAV_FRAME_GLYPH="$glyph"
+            printf '\033[?25l\033[H%b%s' "$_NAV_FRAME_OUT" $'\033[J'
+            return 0
+        fi
+    fi
+    NAV_SPIN_ONLY=0
     # Re-read the terminal size every frame, and drop the cached width with
     # it, so a resize is picked up on the next redraw rather than at the next
     # rebuild (which can be seconds away).
@@ -270,9 +322,11 @@ render_list() {
     # Build output in variable first (double buffering)
     local output=""
 
-    # Get current focus state
-    local focus
-    nav_focus_into
+    # Get current focus state. Read once, with everything else the frame is
+    # drawn from, into the key a later spinner-only tick compares against.
+    local focus frame_key
+    _render_key_into "$selected_index"
+    frame_key=$NAV_RENDER_KEY
     focus=$NAV_FOCUS
 
     # Focus indicator
@@ -457,6 +511,9 @@ render_list() {
     # block on the last line. The EXIT trap restores it; interactive
     # sub-flows (fzf, y/n) re-enable it themselves after their own clear.
     printf '\033[?25l\033[H%b%s' "$output" "$clear_eos"
+    _NAV_FRAME_OUT="$output"
+    _NAV_FRAME_GLYPH="$glyph"
+    _NAV_FRAME_KEY="$frame_key"
 }
 
 # Show help screen

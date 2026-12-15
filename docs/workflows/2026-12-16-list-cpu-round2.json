@@ -89,7 +89,8 @@
       ],
       "what": "PR の前のレビューと修正を繰り返す",
       "max": 2,
-      "count": 0
+      "count": 2,
+      "done": true
     },
     {
       "name": "vf-acceptance-run",

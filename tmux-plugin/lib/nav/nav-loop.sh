@@ -439,6 +439,9 @@ main_loop() {
             # wait two for the next rebuild.
             _flush_pending_view_signal
             if [[ $((SPIN_TICK % TICKS_PER_REFRESH)) -ne 0 ]]; then
+                # Only the spinner moved: render_list may reuse its last
+                # frame (#226).
+                NAV_SPIN_ONLY=1
                 continue
             fi
             # Left the view without a key reaching the list (a mouse click,

@@ -336,7 +336,9 @@ build_session_list() {
     # The table is this build's. Actions run later in this shell (resume's
     # "already running elsewhere?" check) must see a fresh one.
     LIVE_PROCS_READY=""
-    tower_snapshot_drop
+    # The snapshot is kept until the groups below are built: dropped here,
+    # every group header, sort key and process count after it went back to
+    # $(...), four forks per project (#226). It is dropped at the end.
 
     # Regroup by project dir: groups sorted by project name so the order is
     # stable across refreshes, with the unknown-dir group pinned last; rows
@@ -390,6 +392,16 @@ build_session_list() {
         mapfile -t dirs_seen < <(printf '%s\n' "${sort_keys[@]}" | LC_ALL=C sort -f | cut -f2-)
     fi
 
+    # Every row's index in id order (strcmp, LC_ALL=C), one sort for the
+    # whole build rather than one per group: a group takes its rows from it
+    # in that order.
+    local -a id_order=()
+    if [[ ${#raw_ids[@]} -gt 0 ]]; then
+        mapfile -t id_order < <(for ((j = 0; j < ${#raw_ids[@]}; j++)); do
+            printf '%s\t%s\n' "${raw_ids[$j]}" "$j"
+        done | LC_ALL=C sort -t $'\t' -k1,1 | cut -f2)
+    fi
+
     for ((i = 0; i < ${#dirs_seen[@]}; i++)); do
         d="${dirs_seen[$i]}"
 
@@ -409,18 +421,14 @@ build_session_list() {
         # by _remember_session_row cannot know which block a neighbour is in,
         # so the one order both sides can compute is plain id order. That is
         # what keeps a freshly made row from moving when this rebuild lands.
-        local -a members=()
-        for ((j = 0; j < ${#raw_ids[@]}; j++)); do
-            [[ "${raw_dirs[$j]}" == "$d" ]] && members+=("${raw_ids[$j]}"$'\t'"$j")
-        done
-        [[ ${#members[@]} -gt 0 ]] || continue
-        while IFS=$'\t' read -r _ j; do
-            [[ -n "$j" ]] || continue
+        # id_order (above) is every row in that order, sorted once per build.
+        for j in "${id_order[@]+"${id_order[@]}"}"; do
+            [[ "${raw_dirs[$j]}" == "$d" ]] || continue
             SESSION_IDS+=("${raw_ids[$j]}")
             SESSION_DISPLAYS+=("${raw_displays[$j]}")
             SESSION_DIRS+=("$d")
             SESSION_HEADERS+=("")
-        done < <(printf '%s\n' "${members[@]}" | LC_ALL=C sort -t $'\t' -k1,1)
+        done
     done
 
     if [[ ${#broken_ids[@]} -gt 0 ]]; then
@@ -433,6 +441,7 @@ build_session_list() {
             SESSION_HEADERS+=("")
         done
     fi
+    tower_snapshot_drop
 }
 
 # Get current selection index from state
