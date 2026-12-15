@@ -228,22 +228,25 @@ if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_J
     mkdir -p "${list_json_cache%/*}" 2>/dev/null || true
     # Built by this same script with the cache off, into a file published
     # by rename, so a reader never sees half an array.
-    list_json_tmp="${list_json_cache}.$$"
+    list_json_tmp="${list_json_cache}.$"
+    # Its mtime is the build's start, to the nanosecond: the cache file
+    # takes it, and a registry change after it reads newer.
+    : >"$list_json_tmp.start" 2>/dev/null || true
     if CLAUDE_TOWER_LIST_JSON_TTL=0 "${BASH:-bash}" "$0" --json >"$list_json_tmp.body" 2>/dev/null; then
         # Cached only when every step works; the answer goes out either way,
         # and is not built a second time.
         if { printf '%s %s\n%s\n' "$list_json_started" "$(_list_now)" "$list_json_key" &&
             cat "$list_json_tmp.body"; } >"$list_json_tmp" 2>/dev/null &&
-            touch -d "@$list_json_started" "$list_json_tmp" 2>/dev/null; then
+            touch -r "$list_json_tmp.start" "$list_json_tmp" 2>/dev/null; then
             mv -f "$list_json_tmp" "$list_json_cache" 2>/dev/null || rm -f "$list_json_tmp"
         else
             rm -f "$list_json_tmp"
         fi
         cat "$list_json_tmp.body"
-        rm -f "$list_json_tmp.body"
+        rm -f "$list_json_tmp.body" "$list_json_tmp.start"
         exit 0
     fi
-    rm -f "$list_json_tmp" "$list_json_tmp.body" 2>/dev/null
+    rm -f "$list_json_tmp" "$list_json_tmp.body" "$list_json_tmp.start" 2>/dev/null
     # The cached build failed: build here as before, errors and all.
 fi
 
