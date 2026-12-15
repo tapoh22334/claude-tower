@@ -25,14 +25,18 @@ BROKEN_START=-1
 _session_label() {
     local session_id="$1"
     local claude_id label="" name=""
-    claude_id=$(live_claude_id "$session_id")
+    # Bare calls and setters throughout (lib/list-snapshot.sh): this runs
+    # for every row of every rebuild, and each $(...) is a fork.
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
 
     # A registry name is the user's own words for this session — when one
     # exists it IS the label, no title needed.
     if load_metadata "$session_id" 2>/dev/null && [[ -n "$META_SESSION_NAME" ]]; then
         name="$META_SESSION_NAME"
     fi
-    label=$(get_session_title "$claude_id" 2>/dev/null) || label=""
+    label=""
+    _memo_title "$claude_id" && label="$MEMO_TITLE"
     [[ -z "$label" ]] && label="${claude_id:0:7}"
     # Two panes on one conversation (#176): say so on both rows, ahead of
     # the name so truncation cannot hide it. ASCII: tmux and
@@ -47,7 +51,8 @@ _session_label() {
     # Cut by display cells — a Japanese title counted in characters
     # overflows the row and wraps onto a second line.
     local width budget
-    width=$(_content_width)
+    _content_width >/dev/null
+    width="$_NAV_WIDTH_CACHE"
     budget=$((width - 5 - ${2:-0}))
     ((NAV_BADGE_W > 0)) && budget=$((budget - NAV_BADGE_W - 1))
     ((budget < 20)) && budget=20
@@ -55,12 +60,14 @@ _session_label() {
     if [[ -n "$name" ]]; then
         # "name — title", with the name never sacrificed to the title.
         local name_w
-        name_w=$(str_display_width "$name")
+        _str_display_width_set "$name"
+        name_w="$STR_DISPLAY_W"
         if ((name_w + 6 >= budget)); then
             truncate_display "$name" "$budget"
             return 0
         fi
-        printf '%s — %s\n' "$name" "$(truncate_display "$label" $((budget - name_w - 3)))"
+        _truncate_display_set "$label" $((budget - name_w - 3))
+        printf '%s — %s\n' "$name" "$TRUNCATED"
         return 0
     fi
     truncate_display "$label" "$budget"
@@ -71,9 +78,15 @@ _session_label() {
 # Claude's pane serves both counts.
 _session_badges() {
     local sid="$1" jsonl text agents out=""
-    jsonl=$(find_session_jsonl "$(live_claude_id "$sid")" 2>/dev/null) || return 0
-    text=$(session_tmux capture-pane -t "${sid}:^" -p 2>/dev/null) || text=""
-    agents=$(count_active_subagents "$jsonl" "$sid" "$text")
+    _memo_cid "$sid"
+    _memo_jsonl "$MEMO_CID" || return 0
+    jsonl="$MEMO_JSONL"
+    if tower_snapshot_pane "$sid"; then
+        text="$TOWER_PANE_TEXT"
+    else
+        text=$(session_tmux capture-pane -t "${sid}:^" -p 2>/dev/null) || text=""
+    fi
+    tower_capture agents count_active_subagents "$jsonl" "$sid" "$text"
     # Bare call: PANE_SHELLS is read right below.
     _pane_scan "$text"
     ((agents > 0)) && out="${NAV_C_DIM}✦${agents}${NAV_C_NORMAL}"
@@ -178,8 +191,10 @@ build_session_list() {
     local -a broken_ids=() broken_displays=()
     local session_id state label selected
 
-    # Re-read the terminal width once for this pass.
+    # Re-read the terminal width once for this pass. Read here, in this
+    # shell, so the rows composed in subshells below find it cached.
     _reset_width_cache
+    _content_width >/dev/null
 
     # Snapshot the live-process table ONCE for this whole build. The per-dir
     # unmanaged-process count would otherwise rescan ~/.claude/sessions (a
@@ -190,6 +205,10 @@ build_session_list() {
     # table among them.
     build_live_id_map
     local live_procs="$LIVE_PROCS_TABLE"
+    # Every session and its pane, in one tmux process (lib/list-snapshot.sh).
+    # Dropped at the end: the list loop lives on after a synchronous build.
+    tower_snapshot_take
+    tower_memo_prefill
 
     # The selected session's output counts as seen only while the person is
     # inside it (NAV_IN_VIEW, set by i/Enter, #141); a cursor resting on the
@@ -201,7 +220,7 @@ build_session_list() {
     # Two passes. The first settles each row's state, icon and badges; the
     # second composes the rows, once the badge column's width (the widest
     # badge in the list) is known, so every title starts in one column.
-    local icon badges i is_done
+    local icon badges i is_done row="" key=""
     local -a raw_icons=() raw_badges=() raw_starting=() raw_worktree=()
     local cwd dir
     local -a broken_icons=()
@@ -237,7 +256,8 @@ build_session_list() {
             state="newmsg"
         fi
         badges=""
-        [[ "$state" == "busy" ]] && badges=$(_session_badges "$session_id")
+        # tower_capture: $(...) without the fork (lib/list-snapshot.sh).
+        [[ "$state" == "busy" ]] && tower_capture badges _session_badges "$session_id"
 
         case "$state" in
             busy)    icon="${NAV_C_ACCENT}${SPIN_PLACEHOLDER}${NAV_C_NORMAL}" ;;
@@ -272,9 +292,13 @@ build_session_list() {
         fi
         raw_ids+=("$session_id")
         # One transcript read for both the group and the worktree mark.
-        cwd=$(_session_cwd "$session_id")
+        tower_capture cwd _session_cwd "$session_id"
         dir="$cwd"
-        [[ -n "$cwd" ]] && dir=$(project_root_dir "$cwd")
+        # Memo: sessions share a few dozen directories between them.
+        if [[ -n "$cwd" ]]; then
+            _memo_project_root "$cwd"
+            dir="$MEMO_PROOT"
+        fi
         raw_dirs+=("$dir")
         if [[ "$dir" != "$cwd" ]]; then raw_worktree+=(1); else raw_worktree+=(""); fi
         raw_icons+=("$icon")
@@ -290,9 +314,10 @@ build_session_list() {
         if [[ -n "${raw_worktree[$i]}" ]]; then
             # In a worktree of the group's repository (#154): marked, the
             # mark and its space taken out of the title's budget.
-            label="${NAV_C_DIM}${ICON_GIT}${NAV_C_NORMAL} $(_session_label "${raw_ids[$i]}" 2)"
+            tower_capture label _session_label "${raw_ids[$i]}" 2
+            label="${NAV_C_DIM}${ICON_GIT}${NAV_C_NORMAL} ${label}"
         else
-            label=$(_session_label "${raw_ids[$i]}")
+            tower_capture label _session_label "${raw_ids[$i]}"
         fi
         if [[ -n "${raw_starting[$i]}" ]]; then
             # Claude is launching and has written nothing yet, so there is
@@ -300,14 +325,18 @@ build_session_list() {
             # that looks like an ordinary row.
             label="${NAV_C_DIM}${label} — starting…${NAV_C_NORMAL}"
         fi
-        raw_displays+=("$(_compose_row "${raw_icons[$i]}" "$label" "${raw_badges[$i]}")")
+        tower_capture row _compose_row "${raw_icons[$i]}" "$label" "${raw_badges[$i]}"
+        raw_displays+=("$row")
     done
     for ((i = 0; i < ${#broken_ids[@]}; i++)); do
-        broken_displays+=("$(_compose_row "${broken_icons[$i]}" "$(_session_label "${broken_ids[$i]}")" "")")
+        tower_capture label _session_label "${broken_ids[$i]}"
+        tower_capture row _compose_row "${broken_icons[$i]}" "$label" ""
+        broken_displays+=("$row")
     done
     # The table is this build's. Actions run later in this shell (resume's
     # "already running elsewhere?" check) must see a fresh one.
     LIVE_PROCS_READY=""
+    tower_snapshot_drop
 
     # Regroup by project dir: groups sorted by project name so the order is
     # stable across refreshes, with the unknown-dir group pinned last; rows
@@ -340,7 +369,8 @@ build_session_list() {
     while IFS= read -r d; do
         [[ -n "$d" ]] || continue
         # A worktree path registered before #154 is its repository's.
-        d=$(project_root_dir "$d")
+        _memo_project_root "$d"
+        d="$MEMO_PROOT"
         found=0
         for seen_d in "${dirs_seen[@]+"${dirs_seen[@]}"}"; do
             if [[ "$seen_d" == "$d" ]]; then found=1; fi
@@ -354,7 +384,8 @@ build_session_list() {
     if [[ ${#dirs_seen[@]} -gt 0 ]]; then
         local -a sort_keys=()
         for seen_d in "${dirs_seen[@]}"; do
-            sort_keys+=("$(_group_sort_key "$seen_d")")
+            tower_capture key _group_sort_key "$seen_d"
+            sort_keys+=("$key")
         done
         mapfile -t dirs_seen < <(printf '%s\n' "${sort_keys[@]}" | LC_ALL=C sort -f | cut -f2-)
     fi
@@ -362,11 +393,12 @@ build_session_list() {
     for ((i = 0; i < ${#dirs_seen[@]}; i++)); do
         d="${dirs_seen[$i]}"
 
-        extern=$(count_unregistered_processes_in_dir "$d" "$live_procs")
-        header=$(_compose_group_header "$d" "$extern")
+        tower_capture extern count_unregistered_processes_in_dir "$d" "$live_procs"
+        tower_capture header _compose_group_header "$d" "$extern"
 
         # The header row first.
-        SESSION_IDS+=("$(_project_row_id "$d")")
+        tower_capture key _project_row_id "$d"
+        SESSION_IDS+=("$key")
         SESSION_DISPLAYS+=("$header")
         SESSION_DIRS+=("$d")
         SESSION_HEADERS+=("")

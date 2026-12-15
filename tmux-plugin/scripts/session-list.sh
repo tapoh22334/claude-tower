@@ -85,13 +85,14 @@ fi
 _long_line() {
     local session_id="$1" state="$2" claude_id name="" title="" dir="" jsonl=""
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
-    claude_id=$(live_claude_id "$session_id")
+    # Through the build's memo, as _json_line.
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
     load_metadata "$session_id" 2>/dev/null && name="$META_SESSION_NAME"
-    title=$(get_session_title "$claude_id" 2>/dev/null) || title=""
-    if jsonl=$(find_session_jsonl "$claude_id" 2>/dev/null); then
-        dir=$(get_session_cwd "$jsonl" 2>/dev/null) || dir=""
-    else
-        jsonl=""
+    _memo_title "$claude_id" && title="$MEMO_TITLE"
+    if _memo_jsonl "$claude_id"; then
+        jsonl="$MEMO_JSONL"
+        _memo_cwd "$jsonl" && dir="$MEMO_CWD"
     fi
     [[ -z "$dir" ]] && dir="${META_LAUNCH_DIR:-}"
     name="${name//[$'\t\n']/ }"
@@ -117,6 +118,14 @@ fi
 # out, any other control character dropped: names and titles come from what
 # people typed, and one stray byte must not make the whole array unparseable.
 _json_str() {
+    _json_str_set "$1"
+    printf '%s' "$JSON_STR"
+}
+
+# The same literal into JSON_STR, without a subshell: a row has nine of
+# them. Call it bare.
+JSON_STR=""
+_json_str_set() {
     local s="$1"
     s="${s//\\/\\\\}"
     s="${s//\"/\\\"}"
@@ -124,46 +133,122 @@ _json_str() {
     s="${s//$'\n'/\\n}"
     s="${s//$'\r'/\\r}"
     s="${s//[$'\x01'-$'\x1f']/}"
-    printf '"%s"' "$s"
+    JSON_STR="\"${s}\""
 }
 
 # One --json object, on one line.
 _json_line() {
     local session_id="$1" state="$2" claude_id name="" title="" dir="" jsonl="" wait="" activity=0
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
-    claude_id=$(live_claude_id "$session_id")
+    # Through the build's memo (lib/list-snapshot.sh), bare: each $(...) is a
+    # fork, and this runs for every session.
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
     load_metadata "$session_id" 2>/dev/null && name="$META_SESSION_NAME"
-    title=$(get_session_title "$claude_id" 2>/dev/null) || title=""
-    if jsonl=$(find_session_jsonl "$claude_id" 2>/dev/null); then
-        dir=$(get_session_cwd "$jsonl" 2>/dev/null) || dir=""
-        activity=$(get_session_activity "$jsonl" 2>/dev/null) || activity=0
-    else
-        jsonl=""
+    _memo_title "$claude_id" && title="$MEMO_TITLE"
+    if _memo_jsonl "$claude_id"; then
+        jsonl="$MEMO_JSONL"
+        _memo_cwd "$jsonl" && dir="$MEMO_CWD"
+        if _memo_activity "$jsonl"; then activity="$MEMO_ACTIVITY"; else activity=0; fi
     fi
     [[ -z "$dir" ]] && dir="${META_LAUNCH_DIR:-}"
     [[ "$activity" =~ ^[0-9]+$ ]] || activity=0
     case "$state" in
         busy | active | starting | external)
-            wait=$(get_wait_state "$session_id" 2>/dev/null) || wait=""
+            _wait_state_set "$session_id" 2>/dev/null
+            wait="$WAIT_KIND"
             ;;
     esac
     # Bare call: it answers in globals.
     session_attention "$session_id" "$state"
-    local shared done=false done_at=0 summary=""
-    shared=$(shared_conversation_with "$session_id")
+    local shared="" done=false done_at=0 summary=""
+    # Asked only of a row that shares: the answer costs a fork.
+    is_conversation_shared "$session_id" && shared=$(shared_conversation_with "$session_id")
     if session_done_current "$session_id"; then
         done=true
         done_at=$(session_done_at "$session_id")
         [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
         summary=$(session_done_summary "$session_id") || summary=""
     fi
+    local -a q=()
+    local v
+    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary"; do
+        _json_str_set "$v"
+        q+=("$JSON_STR")
+    done
     printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s}' \
-        "$(_json_str "$session_id")" "$(_json_str "$state")" "$(_json_str "$wait")" \
-        "$(_json_str "$name")" "$(_json_str "$title")" "$(_json_str "$dir")" \
-        "$(_json_str "$jsonl")" "$activity" "$(_json_str "$ATTENTION")" \
-        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "$(_json_str "$shared")" \
-        "$done" "$done_at" "$(_json_str "$summary")"
+        "${q[0]}" "${q[1]}" "${q[2]}" \
+        "${q[3]}" "${q[4]}" "${q[5]}" \
+        "${q[6]}" "$activity" "${q[7]}" \
+        "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "${q[8]}" \
+        "$done" "$done_at" "${q[9]}"
 }
+
+# The plain --json is kept for a few seconds and handed to every caller in
+# that time (#170, #207): Aquarium and the MCP server both poll it, and each
+# call worked the whole list out again, several seconds of CPU apiece.
+# CLAUDE_TOWER_LIST_JSON_TTL seconds after the build finished, 0 to always
+# build. A change to the registry (a session added, renamed, removed, marked
+# done) touches the metadata directory; one made after the build started
+# reads newer than the cache file, whose mtime is set to that start, and the
+# next call builds afresh.
+LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-3}"
+[[ "$LIST_JSON_TTL" =~ ^[0-9]+$ ]] || LIST_JSON_TTL=3
+list_json_cache="${TOWER_NAV_STATE_DIR:-/tmp/claude-tower}/list-json.cache"
+# Which sessions the answer is about: a probe pointed at another socket or
+# registry but at the default state directory must not answer for the real
+# one, nor be answered by it.
+list_json_key="${TOWER_SESSION_SOCKET:-}|${TOWER_METADATA_DIR:-}"
+
+_list_now() {
+    if [[ -n "${EPOCHSECONDS:-}" ]]; then echo "$EPOCHSECONDS"; else date +%s; fi
+}
+
+# Print the cached array and succeed when it answers for this call: the same
+# sessions, built after the registry last changed, finished at most TTL
+# seconds ago.
+_serve_list_json_cache() {
+    local f="$list_json_cache" head key body done_at
+    [[ -s "$f" ]] || return 1
+    [[ -d "$TOWER_METADATA_DIR" && "$TOWER_METADATA_DIR" -nt "$f" ]] && return 1
+    { IFS= read -r head && IFS= read -r key; } <"$f" || return 1
+    [[ "$key" == "$list_json_key" ]] || return 1
+    done_at="${head#* }"
+    [[ "$done_at" =~ ^[0-9]+$ ]] || return 1
+    (($(_list_now) - done_at <= LIST_JSON_TTL)) || return 1
+    IFS= read -r -d '' body <"$f" || true
+    # An offset, not ${body#*$'\n'}: see live_claude_id.
+    printf '%s' "${body:${#head}+${#key}+2}"
+    return 0
+}
+
+if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_JSON_TTL > 0)); then
+    _serve_list_json_cache && exit 0
+    list_json_started=$(_list_now)
+    mkdir -p "${list_json_cache%/*}" 2>/dev/null || true
+    # Built by this same script with the cache off, into a file published
+    # by rename, so a reader never sees half an array.
+    list_json_tmp="${list_json_cache}.$"
+    # Its mtime is the build's start, to the nanosecond: the cache file
+    # takes it, and a registry change after it reads newer.
+    : >"$list_json_tmp.start" 2>/dev/null || true
+    if CLAUDE_TOWER_LIST_JSON_TTL=0 "${BASH:-bash}" "$0" --json >"$list_json_tmp.body" 2>/dev/null; then
+        # Cached only when every step works; the answer goes out either way,
+        # and is not built a second time.
+        if { printf '%s %s\n%s\n' "$list_json_started" "$(_list_now)" "$list_json_key" &&
+            cat "$list_json_tmp.body"; } >"$list_json_tmp" 2>/dev/null &&
+            touch -r "$list_json_tmp.start" "$list_json_tmp" 2>/dev/null; then
+            mv -f "$list_json_tmp" "$list_json_cache" 2>/dev/null || rm -f "$list_json_tmp"
+        else
+            rm -f "$list_json_tmp"
+        fi
+        cat "$list_json_tmp.body"
+        rm -f "$list_json_tmp.body" "$list_json_tmp.start"
+        exit 0
+    fi
+    rm -f "$list_json_tmp" "$list_json_tmp.body" "$list_json_tmp.start" 2>/dev/null
+    # The cached build failed: build here as before, errors and all.
+fi
 
 if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
     # Follow /clear'd sessions to the conversation their pane runs now, as
@@ -171,6 +256,12 @@ if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
     # live_id the Navigator last recorded, stale when it is not running.
     # Called bare, not in $(...): it sets globals.
     build_live_id_map
+    # The whole list reads every session and its pane in one tmux process
+    # (lib/list-snapshot.sh); one session is cheaper asked directly.
+    if [[ -z "$only_id" ]]; then
+        tower_snapshot_take
+        tower_memo_prefill
+    fi
     if [[ -n "$only_id" ]]; then
         if ! only_id=$(ensure_tower_prefix "$only_id"); then
             handle_error "Invalid session id"

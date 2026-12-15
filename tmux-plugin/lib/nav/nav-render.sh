@@ -126,12 +126,15 @@ _badge_cells() {
 _compose_row() {
     local icon="$1" label="$2" badges="$3"
     local width icon_plain icon_w left col="" pad=""
-    width=$(_content_width)
+    # Bare calls and setters: the build composes every row with this.
+    _content_width >/dev/null
+    width="$_NAV_WIDTH_CACHE"
 
     # Measured, not assumed: some state glyphs (●, ◇) are two cells wide.
-    icon_plain=$(_strip_ansi_str "$icon")
-    icon_plain="${icon_plain//$SPIN_PLACEHOLDER/x}"
-    icon_w=$(str_display_width "$icon_plain")
+    _strip_ansi_into "$icon"
+    icon_plain="${NAV_STRIPPED//$SPIN_PLACEHOLDER/x}"
+    _str_display_width_set "$icon_plain"
+    icon_w="$STR_DISPLAY_W"
     left=$((2 + icon_w + 1))
 
     if ((NAV_BADGE_W > 0)); then
@@ -147,9 +150,9 @@ _compose_row() {
     # trailing space, and a row one cell too wide wraps and scrolls the frame.
     local budget=$((width - left - 1))
     ((budget < 10)) && budget=10
-    label=$(truncate_display "$label" "$budget")
+    _truncate_display_set "$label" "$budget"
 
-    printf '%s %s%s\n' "$icon" "$col" "$label"
+    printf '%s %s%s\n' "$icon" "$col" "$TRUNCATED"
 }
 
 # Strip ANSI CSI sequences (color, cursor) so display width can be measured.

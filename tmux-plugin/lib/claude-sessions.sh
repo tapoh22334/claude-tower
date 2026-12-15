@@ -13,6 +13,11 @@
 [[ -n "${_TOWER_CLAUDE_SESSIONS_LOADED:-}" ]] && return 0
 _TOWER_CLAUDE_SESSIONS_LOADED=1
 
+# The build's snapshot, memo and fork-free capture. Sourced here too, not
+# only from common.sh: some callers (and tests) source this file alone.
+# shellcheck source=list-snapshot.sh
+source "${BASH_SOURCE[0]%/*}/list-snapshot.sh"
+
 CLAUDE_PROJECTS_DIR="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
 CLAUDE_HISTORY_FILE="${CLAUDE_HISTORY_FILE:-$HOME/.claude/history.jsonl}"
 CLAUDE_LIVE_SESSIONS_DIR="${CLAUDE_LIVE_SESSIONS_DIR:-$HOME/.claude/sessions}"
@@ -124,8 +129,35 @@ session_has_messages() {
 # indefinitely (#85).
 get_session_activity() {
     local jsonl="$1"
-    local latest=0 f
-    local -a batch=("$jsonl")
+    local latest=0
+    _session_activity_files "$jsonl"
+    local -a batch=("${ACTIVITY_FILES[@]}")
+
+    # One stat for the whole batch instead of one per file. A busy session can
+    # own dozens of subagent and task files, and statting them individually was
+    # the single largest source of processes in a rebuild (measured: 1,131 of
+    # 1,614 execve calls across 19 sessions).
+    # Captured and split rather than read from a pipe line by line, which
+    # takes a byte per system call (lib/list-snapshot.sh).
+    local t out=""
+    tower_capture out stat -L -c %Y -- "${batch[@]}" 2>/dev/null || true
+    tower_split_nonblank "$out"
+    for t in "${TOWER_LINES[@]+"${TOWER_LINES[@]}"}"; do
+        [[ "$t" =~ ^[0-9]+$ ]] || continue
+        ((t > latest)) && latest=$t
+    done
+
+    echo "$latest"
+}
+
+# The files whose newest mtime is a transcript's activity, into the array
+# ACTIVITY_FILES: the transcript, its subagents' transcripts and its live
+# background-agent outputs. Shared by get_session_activity and the list
+# build's one stat for every session (tower_memo_prefill). Call it bare.
+declare -ga ACTIVITY_FILES=()
+_session_activity_files() {
+    local jsonl="$1" f
+    ACTIVITY_FILES=("$jsonl")
 
     # Path arithmetic with bash's own operators. dirname/basename here cost
     # three forks per session, and this runs for every row of every rebuild.
@@ -134,25 +166,19 @@ get_session_activity() {
     local session_id="${base%.jsonl}"
     local slug="${dir##*/}"
 
-    for f in "${dir}/${session_id}/subagents"/*.jsonl; do
-        [[ -f "$f" ]] && batch+=("$f")
-    done
+    # nullglob rather than a test per file: a session that ran many agents
+    # has thousands of these, and a [[ -f ]] on each was a stat call apiece.
+    local nullglob=""
+    shopt -q nullglob && nullglob=1
+    shopt -s nullglob
+    local -a subs=("${dir}/${session_id}/subagents"/*.jsonl)
+    [[ -n "$nullglob" ]] || shopt -u nullglob
+    ACTIVITY_FILES+=("${subs[@]+"${subs[@]}"}")
 
     for f in "${TMPDIR:-/tmp}/claude-${EUID}/${slug}/${session_id}/tasks"/*.output; do
-        [[ -L "$f" && -f "$f" ]] && batch+=("$f")
+        [[ -L "$f" && -f "$f" ]] && ACTIVITY_FILES+=("$f")
     done
-
-    # One stat for the whole batch instead of one per file. A busy session can
-    # own dozens of subagent and task files, and statting them individually was
-    # the single largest source of processes in a rebuild (measured: 1,131 of
-    # 1,614 execve calls across 19 sessions).
-    local t
-    while IFS= read -r t; do
-        [[ "$t" =~ ^[0-9]+$ ]] || continue
-        ((t > latest)) && latest=$t
-    done < <(stat -L -c %Y -- "${batch[@]}" 2>/dev/null)
-
-    echo "$latest"
+    return 0
 }
 
 # Every capture of Claude's pane below targets "<session>:^", the session's
@@ -195,7 +221,11 @@ pane_shows_working() {
     if [[ -n "${2+set}" ]]; then
         text="$2"
     else
-        text=$(session_tmux capture-pane -t "${1}:^" -p 2>/dev/null) || return 1
+        if tower_snapshot_pane "$1"; then
+            text="$TOWER_PANE_TEXT"
+        else
+            text=$(session_tmux capture-pane -t "${1}:^" -p 2>/dev/null) || return 1
+        fi
     fi
     _pane_scan "$text"
     ((PANE_WORKING || PANE_AGENTS > 0 || PANE_SHELLS > 0))
@@ -207,10 +237,12 @@ pane_agent_count() {
     if [[ -n "${2+set}" ]]; then
         text="$2"
     else
-        text=$(session_tmux capture-pane -t "${1}:^" -p 2>/dev/null) || {
+        if tower_snapshot_pane "$1"; then
+            text="$TOWER_PANE_TEXT"
+        elif ! text=$(session_tmux capture-pane -t "${1}:^" -p 2>/dev/null); then
             echo 0
             return 0
-        }
+        fi
     fi
     _pane_scan "$text"
     echo "$PANE_AGENTS"
@@ -247,6 +279,9 @@ pane_agent_count() {
 # follows the locale; under C, "─+" repeats only the last byte of "─".
 # Sets globals; call it bare, never under $(...).
 _pane_scan() {
+    # C locale for speed; the patterns below are written to mean the same
+    # under it (see above).
+    local LC_ALL=C
     local line i last=-1 top=-1 from
     local -a lines=()
     local counter_re='\(([0-9]+m )?[0-9]+s · .*tokens\)'
@@ -254,11 +289,13 @@ _pane_scan() {
     local list_re='^ +(◯|●|○|◉|◎) +[^ ]'
     local shell_re='· ([0-9]+) shells?( ·| *$)'
     PANE_WORKING=0 PANE_AGENTS=0 PANE_SHELLS=0
-    while IFS= read -r line; do
-        [[ -n "$line" ]] && lines+=("$line")
-    done <<<"$1"
+    # Split, not a read loop: see tower_split_nonblank.
+    tower_split_nonblank "$1"
+    lines=("${TOWER_LINES[@]+"${TOWER_LINES[@]}"}")
     for i in "${!lines[@]}"; do
-        if [[ -z "${lines[i]//─/}" ]]; then
+        # The prefix test first: the substitution is slow, and almost no
+        # line starts with a rule.
+        if [[ "${lines[i]}" == ─* && -z "${lines[i]//─/}" ]]; then
             top=$last
             last=$i
         fi
@@ -415,6 +452,8 @@ is_session_busy() {
     if [[ -n "$session_id" ]]; then
         if [[ -n "${3+set}" ]]; then
             text="$3"
+        elif tower_snapshot_pane "$session_id"; then
+            text="$TOWER_PANE_TEXT"
         elif ! text=$(session_tmux capture-pane -t "${session_id}:^" -p 2>/dev/null); then
             session_id=""
         fi
@@ -475,10 +514,15 @@ get_display_state() {
     local claude_id="${session_id#tower_}"
     local jsonl
 
-    if session_tmux has-session -t "$session_id" 2>/dev/null; then
+    if tower_session_live "$session_id"; then
         # Follow the session the pane is really running (see live_claude_id).
-        claude_id=$(live_claude_id "$session_id")
-        if ! jsonl=$(find_session_jsonl "$claude_id") && _session_is_fresh "$session_id"; then
+        # Through the build's memo (lib/list-snapshot.sh): no fork in a build.
+        _memo_cid "$session_id"
+        claude_id="$MEMO_CID"
+        local found=0
+        _memo_jsonl "$claude_id" && found=1
+        jsonl="$MEMO_JSONL"
+        if ((!found)) && _session_is_fresh "$session_id"; then
             # A tmux session with no transcript behind it is one Claude has
             # only just been launched into. Distinguishing this from "active"
             # is what lets the list show it as a placeholder instead of a
@@ -504,14 +548,17 @@ get_display_state() {
 
     # No pane: follow the id last seen live there, if any (live_id= in the
     # metadata), so a /clear'd session does not snap back to its launch id.
-    claude_id=$(live_claude_id "$session_id")
-    if ! jsonl=$(find_session_jsonl "$claude_id"); then
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
+    if ! _memo_jsonl "$claude_id"; then
         echo "lost"
         return 0
     fi
+    jsonl="$MEMO_JSONL"
 
     local cwd
-    cwd=$(get_session_cwd "$jsonl" || true)
+    _memo_cwd "$jsonl" || true
+    cwd="$MEMO_CWD"
     if [[ -z "$cwd" || ! -d "$cwd" ]]; then
         echo "dead"
     elif is_claude_process_alive "$claude_id"; then
@@ -715,20 +762,35 @@ conversation_running_pid() {
 shared_conversation_with() {
     local session_id="$1" mine line
     is_conversation_shared "$session_id" || return 0
-    line=$(grep -m1 "^${session_id}"$'\t' <<<"$LIVE_ID_MAP") || return 0
-    mine="${line#*$'\t'}"
+    line=$'\n'"$LIVE_ID_MAP"
+    [[ "$line" == *$'\n'"${session_id}"$'\t'* ]] || return 0
+    mine="${line#*$'\n'"${session_id}"$'\t'}"
+    mine="${mine%%$'\n'*}"
     awk -F'\t' -v id="$mine" -v me="$session_id" '$2==id && $1!=me{print $1; exit}' <<<"$LIVE_ID_MAP"
 }
 
 # The Claude session id Tower session $1 (tower_<id>) really refers to: the
 # one on its pane now, else the one last recorded there, else the launch id.
 live_claude_id() {
-    local session_id="$1" line
+    local session_id="$1" line key map
+    # C locale: the match below is over the whole map, and bash walks bytes
+    # far faster than UTF-8 characters.
+    local LC_ALL=C
     if [[ -n "$LIVE_ID_MAP" ]]; then
-        line=$(grep -m1 "^${session_id}"$'\t' <<<"$LIVE_ID_MAP") || line=""
-        if [[ -n "$line" ]]; then
-            printf '%s\n' "${line#*$'\t'}"
-            return 0
+        # String matching, not grep: every per-row lookup in a build asks
+        # this, several times a row.
+        key=$'\n'"${session_id}"$'\t'
+        map=$'\n'"$LIVE_ID_MAP"
+        if [[ "$map" == *"$key"* ]]; then
+            # %% and an offset, not ${map#*"$key"}: a leading * makes bash
+            # try every start against every end, 17 ms on a 5 KB map.
+            line="${map%%"$key"*}"
+            line="${map:${#line}+${#key}}"
+            line="${line%%$'\n'*}"
+            if [[ -n "$line" ]]; then
+                printf '%s\n' "$line"
+                return 0
+            fi
         fi
     fi
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
@@ -807,8 +869,15 @@ is_claude_process_alive() {
 # Last lines of a Tower-managed session's pane. Isolated so tests can stub
 # it (capture-pane needs a live tmux server). Empty when uncapturable.
 capture_pane_signature() {
-    local session_id="$1"
-    session_tmux capture-pane -t "${session_id}:^" -p 2>/dev/null | grep -v '^$' || true
+    local session_id="$1" text
+    if tower_snapshot_pane "$session_id"; then
+        text="$TOWER_PANE_TEXT"
+    else
+        text=$(session_tmux capture-pane -t "${session_id}:^" -p 2>/dev/null) || text=""
+    fi
+    tower_nonblank_lines "$text"
+    [[ -n "$TOWER_NONBLANK" ]] && printf '%s\n' "$TOWER_NONBLANK"
+    return 0
 }
 
 # Classify a pane's text into a wait kind, or empty if the pane shows work
@@ -826,14 +895,53 @@ capture_pane_signature() {
 # rule. Reading the whole bottom of the screen, a reply that merely asked
 # "do you want …?" passed for a permission prompt and tower send refused to
 # answer it (#195). With no rule on screen, the last 8 lines stand in.
+#
+# Pure bash: it runs twice for every live row of every list build (the wait
+# state and the attention), and the grep/tail/awk it used to start were a
+# third of a build's processes (#97). Case-insensitive like the grep -i it
+# replaced, through nocasematch, which is put back before returning.
 classify_pane_wait() {
-    local text="$1" last below
-    # Here-strings, not printf | grep -q: under pipefail grep -q quitting
-    # early can SIGPIPE the writer and fail the test at random.
-    # || true: an empty screen has no line for tail to keep.
-    last=$(tail -n 8 <<<"$text") || true
-    if grep -qiE 'esc to interrupt|to interrupt\)' <<<"$last"; then
-        echo ""
+    _classify_pane_wait_set "$1"
+    printf '%s\n' "$PANE_WAIT_KIND"
+}
+
+# The same answer into PANE_WAIT_KIND, without a subshell. Call it bare.
+PANE_WAIT_KIND=""
+_classify_pane_wait_set() {
+    local restore=""
+    shopt -q nocasematch || restore=1
+    shopt -s nocasematch
+    _classify_pane_wait_ci "$1"
+    [[ -n "$restore" ]] && shopt -u nocasematch
+    return 0
+}
+
+_classify_pane_wait_ci() {
+    # C locale: matching is several times faster on bytes, and every pattern
+    # here is ASCII apart from literal characters (❯, ─), which match as
+    # byte sequences all the same. nocasematch folds ASCII, as grep -i did.
+    local LC_ALL=C
+    local text="$1" line last="" below="" i n rule=-1
+    local -a lines=()
+    if [[ "$text" == *$'\n\n'* || "$text" == $'\n'* ]]; then
+        # Blank lines count toward the last 8 (tail -n 8 did). Every caller
+        # in Tower passes the screen without them, so this read is rare.
+        while IFS= read -r line; do
+            lines+=("$line")
+        done <<<"$text"
+    else
+        tower_split_nonblank "$text"
+        lines=("${TOWER_LINES[@]+"${TOWER_LINES[@]}"}")
+        # An empty screen is one empty line, as the here-string read it.
+        ((${#lines[@]})) || lines=("")
+    fi
+    n=${#lines[@]}
+    # The last 8 lines.
+    for ((i = n > 8 ? n - 8 : 0; i < n; i++)); do
+        last+="${lines[i]}"$'\n'
+    done
+    PANE_WAIT_KIND=""
+    if [[ "$last" == *"esc to interrupt"* || "$last" == *"to interrupt)"* ]]; then
         return 0
     fi
     # The folder-trust dialog (#194) has no numbers and its cursor starts
@@ -841,25 +949,30 @@ classify_pane_wait() {
     # matcher wants whole choice lines and its footer at the bottom, so a
     # reply quoting the dialog is not taken for it.
     if pane_shows_trust_dialog "$text"; then
-        echo "permission"
+        PANE_WAIT_KIND=permission
         return 0
     fi
-    if grep -q '^────────' <<<"$text"; then
+    for ((i = 0; i < n; i++)); do
+        [[ "${lines[i]}" == "────────"* ]] && rule=$i
+    done
+    if ((rule >= 0)); then
         # Every line after the last rule.
-        below=$(awk '/^────────/ { n = 0; next } { b[++n] = $0 }
-            END { for (i = 1; i <= n; i++) print b[i] }' <<<"$text")
+        for ((i = rule + 1; i < n; i++)); do
+            below+="${lines[i]}"$'\n'
+        done
     else
         below=$last
     fi
-    if ! grep -qiE '❯ ?[0-9]+\.|\[y/n\]' <<<"$below"; then
-        echo "input"
-        return 0
+    local choice_re='❯ ?[0-9]+\.|\[y/n\]'
+    local perm_re='\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?'
+    if ! [[ "$below" =~ $choice_re ]]; then
+        PANE_WAIT_KIND=input
+    elif [[ "$below" =~ $perm_re ]]; then
+        PANE_WAIT_KIND=permission
+    else
+        PANE_WAIT_KIND=question
     fi
-    if grep -qiE '\[y/n\]|do you want|yes, and|no, and (tell|keep)|proceed\?' <<<"$below"; then
-        echo "permission"
-        return 0
-    fi
-    echo "question"
+    return 0
 }
 
 # Wait kind for a session, or empty when it is not waiting on the user.
@@ -871,46 +984,65 @@ classify_pane_wait() {
 # $2 (optional): pre-fetched pane text, so a caller that already captured
 # the pane (or a test) can pass it instead of shelling out again.
 get_wait_state() {
+    _wait_state_set "$@"
+    printf '%s\n' "$WAIT_KIND"
+}
+
+# The same answer into WAIT_KIND, without a subshell: the list asks it of
+# every row. Call it bare.
+WAIT_KIND=""
+_wait_state_set() {
+    WAIT_KIND=""
     local session_id="$1"
     local pane="${2-}"
     local claude_id
-    claude_id=$(live_claude_id "$session_id")
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
     local jsonl
 
-    if session_tmux has-session -t "$session_id" 2>/dev/null; then
+    if tower_session_live "$session_id"; then
         # Managed: a real pane exists. Working sessions are not waiting,
         # except one busy only for its background shells (#133): Claude sits
         # at its prompt while a dev server runs, and that is waiting on you.
         # Bare call, so the PANE_* it leaves are readable; zeroed first so the
         # mtime fallback (pane unreadable) cannot leave a stale shell count.
         PANE_WORKING=0 PANE_AGENTS=0 PANE_SHELLS=0
-        if jsonl=$(find_session_jsonl "$claude_id") && is_session_busy "$jsonl" "$session_id" &&
+        if _memo_jsonl "$claude_id" && jsonl="$MEMO_JSONL" && is_session_busy "$jsonl" "$session_id" &&
             ! ((PANE_SHELLS > 0 && !PANE_WORKING && PANE_AGENTS == 0)); then
-            echo ""
             return 0
         fi
-        [[ -z "${2+set}" ]] && pane=$(capture_pane_signature "$session_id")
-        classify_pane_wait "$pane"
+        if [[ -z "${2+set}" ]]; then
+            if tower_snapshot_pane "$session_id"; then
+                tower_nonblank_lines "$TOWER_PANE_TEXT"
+                pane="$TOWER_NONBLANK"
+            else
+                pane=$(capture_pane_signature "$session_id")
+            fi
+        fi
+        _classify_pane_wait_set "$pane"
+        WAIT_KIND="$PANE_WAIT_KIND"
         return 0
     fi
 
-    has_metadata "$session_id" || { echo ""; return 0; }
+    has_metadata "$session_id" || return 0
 
-    if ! jsonl=$(find_session_jsonl "$claude_id"); then
-        echo "error"   # lost: transcript gone
+    if ! _memo_jsonl "$claude_id"; then
+        WAIT_KIND=error   # lost: transcript gone
         return 0
     fi
+    jsonl="$MEMO_JSONL"
     local cwd
-    cwd=$(get_session_cwd "$jsonl" || true)
+    _memo_cwd "$jsonl" || true
+    cwd="$MEMO_CWD"
     if [[ -z "$cwd" || ! -d "$cwd" ]]; then
-        echo "error"   # dead: cwd gone
+        WAIT_KIND=error   # dead: cwd gone
         return 0
     fi
     if is_claude_process_alive "$claude_id"; then
-        echo "input"   # external live process — coarse, pane unreachable
+        WAIT_KIND=input   # external live process — coarse, pane unreachable
         return 0
     fi
-    echo ""            # dormant: registered, not running, not waiting
+    return 0          # dormant: registered, not running, not waiting
 }
 
 # Epoch when the wait began ≈ when work last stopped (newest activity).
@@ -985,12 +1117,23 @@ count_active_subagents() {
     dir="${jsonl%/*}"
     session_id="${jsonl##*/}"
     session_id="${session_id%.jsonl}"
-    now=$(date +%s)
+    if [[ -n "${EPOCHSECONDS:-}" ]]; then now=$EPOCHSECONDS; else now=$(date +%s); fi
+    # One stat for every file, as get_session_activity does: a session that
+    # ran many agents keeps a transcript per agent, and a stat per file made
+    # this the largest source of processes in a Navigator rebuild.
+    local -a files=()
     for f in "${dir}/${session_id}/subagents"/*.jsonl; do
-        [[ -f "$f" ]] || continue
-        t=$(stat -c %Y -- "$f" 2>/dev/null) || continue
-        if ((now - t <= TOWER_BUSY_WINDOW)); then n=$((n + 1)); fi
+        [[ -f "$f" ]] && files+=("$f")
     done
+    if ((${#files[@]} > 0)); then
+        local out=""
+        tower_capture out stat -c %Y -- "${files[@]}" 2>/dev/null || true
+        tower_split_nonblank "$out"
+        for t in "${TOWER_LINES[@]+"${TOWER_LINES[@]}"}"; do
+            [[ "$t" =~ ^[0-9]+$ ]] || continue
+            if ((now - t <= TOWER_BUSY_WINDOW)); then n=$((n + 1)); fi
+        done
+    fi
     if [[ -n "${2-}" ]]; then
         if [[ -n "${3+set}" ]]; then
             listed=$(pane_agent_count "$2" "$3")
@@ -1110,7 +1253,7 @@ _first_meaningful_sentence() {
     done
     s="${s//[$'\001'-$'\037']/}"
     s="${s//$'\177'/}"
-    s=$(_strip_command_markup "$s")
+    tower_capture s _strip_command_markup "$s"
     # Leading whitespace, then a bare slash command (with or without args
     # on the same line) is a command invocation, not a description.
     while [[ "$s" == " "* ]]; do s="${s# }"; done
@@ -1144,6 +1287,14 @@ get_session_title() {
     local line title raw
     local -a displays=()
     if [[ -f "$CLAUDE_HISTORY_FILE" ]]; then
+        local hist
+        # In a list build, from the build's one pass over the history file
+        # (_tower_history_prefill); else this session's own grep.
+        if [[ -n "${TOWER_SNAP_READY:-}" && -n "${TOWER_HIST_READY:-}" && -n "${TOWER_HIST[$session_id]+set}" ]]; then
+            hist="${TOWER_HIST[$session_id]}"
+        else
+            hist=$(grep -m 5 -F "\"sessionId\":\"${session_id}\"" -- "$CLAUDE_HISTORY_FILE" 2>/dev/null) || hist=""
+        fi
         # First few prompts of this session, oldest first. The very first
         # one is often a bare slash command or a one-word nudge that says
         # nothing about the work — walk forward until something does.
@@ -1155,10 +1306,10 @@ get_session_title() {
             raw="${line#*\"display\":\"}"
             raw="${raw%%\"*}"
             displays+=("$raw")
-            title=$(_first_meaningful_sentence "$raw") || continue
+            tower_capture title _first_meaningful_sentence "$raw" || continue
             printf '%s\n' "$title"
             return 0
-        done < <(grep -m 5 -F "\"sessionId\":\"${session_id}\"" -- "$CLAUDE_HISTORY_FILE" 2>/dev/null)
+        done <<<"$hist"
 
         # Every prompt was a slash command. Its argument is still a better
         # title than the transcript, which for these sessions holds only
@@ -1207,6 +1358,14 @@ get_session_title() {
 # exceptions are rare enough in prompts to not warrant a range table.
 # $2 < 0 measures; $2 >= 0 truncates to that many cells.
 _utf8_walk() {
+    _utf8_walk_set "$1" "$2"
+    printf '%s\n' "$UTF8_WALK"
+}
+
+# The same, into UTF8_WALK, without a subshell: the Navigator measures and
+# cuts every row of every rebuild. Call it bare.
+UTF8_WALK=""
+_utf8_walk_set() {
     local s="$1" max="$2"
     local i=0 n=${#s} lead nbytes cw acc=0 out=""
     local budget=$((max - 1))
@@ -1223,7 +1382,7 @@ _utf8_walk() {
             nbytes=4 cw=2
         fi
         if ((max >= 0 && acc + cw > budget)); then
-            printf '%s…\n' "$out"
+            UTF8_WALK="${out}…"
             return 0
         fi
         ((max >= 0)) && out+="${s:$i:$nbytes}"
@@ -1231,31 +1390,57 @@ _utf8_walk() {
         i=$((i + nbytes))
     done
     if ((max >= 0)); then
-        printf '%s\n' "$out"
+        UTF8_WALK="$out"
     else
-        echo "$acc"
+        UTF8_WALK="$acc"
     fi
 }
 
 str_display_width() {
-    LC_ALL=C _utf8_walk "$1" -1
+    _str_display_width_set "$1"
+    echo "$STR_DISPLAY_W"
+}
+
+# Width into STR_DISPLAY_W. Call it bare.
+#
+# Counted with substitutions rather than walked byte by byte: the same rule
+# as _utf8_walk (a 1- or 2-byte sequence is one cell, a 3- or 4-byte one two),
+# as arithmetic on byte counts. Every sequence has one lead byte; dropping
+# the continuation bytes (0x80-0xBF) leaves one byte per character, and the
+# leads of 0xE0 and up are the two-cell ones. The walk cost several
+# milliseconds a row on a Japanese title, three times a row (#97).
+_str_display_width_set() {
+    local LC_ALL=C s="$1" chars wide
+    s="${s//[$'\x80'-$'\xbf']/}"
+    chars=${#s}
+    s="${s//[$'\xe0'-$'\xff']/}"
+    wide=$((chars - ${#s}))
+    STR_DISPLAY_W=$((chars + wide))
 }
 
 # Truncate to at most $2 display cells, appending an ellipsis when cut.
 truncate_display() {
-    local s="$1" max="$2" w
+    _truncate_display_set "$1" "$2"
+    printf '%s\n' "$TRUNCATED"
+}
+
+# The same into TRUNCATED. Call it bare.
+TRUNCATED=""
+_truncate_display_set() {
+    local s="$1" max="$2"
     # _utf8_walk treats a negative max as "measure, don't cut" and returns the
     # width as a number. Callers here always mean "cut": navigator-list.sh
     # computes budget - name_w - 3, which goes negative on a long session name
     # in a narrow pane, and would then have printed the digit count as the row
     # label. Clamp instead.
     ((max < 0)) && max=0
-    w=$(str_display_width "$s")
-    if ((w <= max)); then
-        printf '%s\n' "$s"
+    _str_display_width_set "$s"
+    if ((STR_DISPLAY_W <= max)); then
+        TRUNCATED="$s"
         return 0
     fi
-    LC_ALL=C _utf8_walk "$s" "$max"
+    LC_ALL=C _utf8_walk_set "$s" "$max"
+    TRUNCATED="$UTF8_WALK"
 }
 
 # --- Unread tracking -------------------------------------------------------
@@ -1269,9 +1454,12 @@ TOWER_SEEN_DIR="${CLAUDE_TOWER_SEEN_DIR:-${TOWER_NAV_STATE_DIR:-/tmp/claude-towe
 mark_session_seen() {
     local session_id="$1"
     local jsonl
-    jsonl=$(find_session_jsonl "$(live_claude_id "$session_id")") || return 0
+    _memo_cid "$session_id"
+    _memo_jsonl "$MEMO_CID" || return 0
+    jsonl="$MEMO_JSONL"
     mkdir -p "$TOWER_SEEN_DIR" 2>/dev/null || return 0
-    get_session_activity "$jsonl" >"${TOWER_SEEN_DIR}/${session_id}" 2>/dev/null || true
+    _memo_activity "$jsonl"
+    printf '%s\n' "$MEMO_ACTIVITY" >"${TOWER_SEEN_DIR}/${session_id}" 2>/dev/null || true
 }
 
 # Baseline a session the Navigator sees for the first time. Without this a
@@ -1293,9 +1481,12 @@ is_session_unread() {
     local seen_file="${TOWER_SEEN_DIR}/${session_id}"
     [[ -f "$seen_file" ]] || return 1
     local jsonl activity seen
-    jsonl=$(find_session_jsonl "$(live_claude_id "$session_id")") || return 1
-    activity=$(get_session_activity "$jsonl")
-    seen=$(cat "$seen_file" 2>/dev/null) || return 1
+    _memo_cid "$session_id"
+    _memo_jsonl "$MEMO_CID" || return 1
+    jsonl="$MEMO_JSONL"
+    _memo_activity "$jsonl"
+    activity="$MEMO_ACTIVITY"
+    read -r seen <"$seen_file" 2>/dev/null || [[ -n "${seen:-}" ]] || return 1
     [[ "$seen" =~ ^[0-9]+$ ]] || return 1
     ((activity > seen))
 }

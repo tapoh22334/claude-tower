@@ -22,6 +22,8 @@
 # that quotes the dialog must not be taken for it (the watcher presses keys).
 pane_shows_trust_dialog() {
     local last
+    # Nearly every screen asked is not the dialog: say so without a grep.
+    [[ "$1" == *"Yes, I trust this folder"* ]] || return 1
     grep -qE '^[[:space:]]*(❯[[:space:]]*)?([0-9]\.[[:space:]]*)?Yes, I trust this folder[[:space:]]*$' <<<"$1" || return 1
     # Into a variable, not `| grep -q`: under pipefail grep -q closing early
     # fails the pipeline at random.

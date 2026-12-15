@@ -1166,7 +1166,16 @@ record_live_id() {
     [[ -f "$metadata_file" ]] || return 0
     [[ "$live_id" =~ ^[0-9a-fA-F-]{36}$ ]] || return 0
     local current
-    current=$(grep -m1 '^live_id=' "$metadata_file" 2>/dev/null | cut -d= -f2-) || current=""
+    # Read here, not with grep | cut: the list build gets here for every
+    # pane whose conversation is not its launch id, on every rebuild.
+    local _l
+    current=""
+    while IFS= read -r _l || [[ -n "$_l" ]]; do
+        if [[ "$_l" == live_id=* ]]; then
+            current="${_l#live_id=}"
+            break
+        fi
+    done <"$metadata_file" 2>/dev/null || true
     [[ "$current" == "$live_id" ]] && return 0
     # Another registered session's conversation is never this one's (#176):
     # recorded, the next restore here would resume it a second time, and two
@@ -1298,7 +1307,9 @@ session_done_at() {
 session_done_current() {
     is_session_done "$1" || return 1
     local jsonl
-    jsonl=$(find_session_jsonl "$(live_claude_id "$1")" 2>/dev/null) || jsonl=""
+    _memo_cid "$1"
+    _memo_jsonl "$MEMO_CID" || true
+    jsonl="$MEMO_JSONL"
     session_done_refresh "$1" "$jsonl"
     is_session_done "$1"
 }
@@ -1416,10 +1427,11 @@ _git_link_sig() {
 # is returned as it is.
 project_root_dir() {
     local d root="" sig="" line rest cur
-    d=$(canon_project_dir "${1:-}") || {
+    _memo_canon "${1:-}" || {
         printf '%s\n' "${1:-}"
         return 0
     }
+    d="$MEMO_CANON"
     if [[ -f "$TOWER_WORKTREE_ROOTS_FILE" ]]; then
         while IFS= read -r line; do
             [[ "${line%%$'\t'*}" == "$d" ]] || continue
@@ -1578,19 +1590,23 @@ unregister_project() {
 # under the old project just until its first prompt.
 session_cwd_dir() {
     local session_id="$1" jsonl cwd="" claude_id launch_id="${1#tower_}"
-    claude_id=$(live_claude_id "$session_id")
+    # Through the build's memo (lib/list-snapshot.sh): the Navigator asks
+    # this of every row of every rebuild.
+    _memo_cid "$session_id"
+    claude_id="$MEMO_CID"
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
-    if jsonl=$(find_session_jsonl "$claude_id" 2>/dev/null); then
-        cwd=$(get_session_cwd "$jsonl" 2>/dev/null) || cwd=""
+    if _memo_jsonl "$claude_id"; then
+        _memo_cwd "$MEMO_JSONL" && cwd="$MEMO_CWD"
     fi
-    if [[ -z "$cwd" && "$claude_id" != "$launch_id" ]] &&
-        jsonl=$(find_session_jsonl "$launch_id" 2>/dev/null); then
-        cwd=$(get_session_cwd "$jsonl" 2>/dev/null) || cwd=""
+    if [[ -z "$cwd" && "$claude_id" != "$launch_id" ]] && _memo_jsonl "$launch_id"; then
+        _memo_cwd "$MEMO_JSONL" && cwd="$MEMO_CWD"
     fi
     if [[ -z "$cwd" ]] && load_metadata "$session_id" 2>/dev/null; then
         cwd="$META_LAUNCH_DIR"
     fi
-    [[ -n "$cwd" ]] && cwd=$(canon_project_dir "$cwd" 2>/dev/null || echo "$cwd")
+    if [[ -n "$cwd" ]] && _memo_canon "$cwd"; then
+        cwd="$MEMO_CANON"
+    fi
     echo "$cwd"
 }
 
@@ -2016,12 +2032,18 @@ list_all_session_ids() {
     local -A seen=()
     local session_id
 
+    local names
+    if [[ -n "${TOWER_SNAP_READY:-}" ]]; then
+        names="$TOWER_SNAP_NAMES"
+    else
+        names=$(session_tmux list-sessions -F '#{session_name}' 2>/dev/null) || names=""
+    fi
     while IFS= read -r session_id; do
         [[ -z "$session_id" ]] && continue
         [[ "$session_id" != tower_* ]] && continue
         seen["$session_id"]=1
         echo "$session_id"
-    done < <(session_tmux list-sessions -F '#{session_name}' 2>/dev/null || true)
+    done <<<"$names"
 
     local meta_file
     for meta_file in "${TOWER_METADATA_DIR}"/*.meta; do
@@ -2036,9 +2058,11 @@ list_all_session_ids() {
 # List all tower sessions. Output: session_id:state
 # state: busy|active|dormant|dead|lost
 list_all_sessions() {
-    local session_id
+    local session_id state
     while IFS= read -r session_id; do
-        echo "${session_id}:$(get_display_state "$session_id")"
+        # tower_capture: $(...) without the fork, inside a build.
+        tower_capture state get_display_state "$session_id"
+        echo "${session_id}:${state}"
     done < <(list_all_session_ids)
 }
 
@@ -2441,6 +2465,8 @@ nav_read_key() {
 # ============================================================================
 # Claude session derivation (jsonl parsing)
 # ============================================================================
+# shellcheck source=list-snapshot.sh
+source "${BASH_SOURCE[0]%/*}/list-snapshot.sh"
 # shellcheck source=claude-sessions.sh
 source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
 # shellcheck source=session-attention.sh
