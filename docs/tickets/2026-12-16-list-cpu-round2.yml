@@ -8,6 +8,7 @@ project:
 
 tasks:
   - key: cpu-round2
+    issue: 226
     title: 一覧の作成の fork を減らし、Aquarium が一覧を作り直す回数を減らす
     body: |
       ## 背景
