@@ -1,0 +1,35 @@
+# 一覧の作成の CPU 使用率をさらに下げる作業(#170 の続き)。
+# 検証: PYTHONPATH=~/.claude/skills/github-tickets/scripts ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-16-list-cpu-round2.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: cpu-round2
+    title: 一覧の作成の fork を減らし、Aquarium が一覧を作り直す回数を減らす
+    body: |
+      ## 背景
+      #170(https://github.com/tapoh22334/claude-tower/issues/170)の修正のあとも、Navigator を開いているときに、Aquarium が 4 コアの 10.1%、Navigator が 9.8% を使っている(2026-12-16 の計測)。
+
+      2026-12-16 に 55 セッションで測った内訳は次のとおりである。
+      - Navigator の一覧の作成 1 回に、CPU を 2.5〜2.9 秒使う。fork は 298 回、外部コマンドの起動は 99 回である。
+      - fork のうち 104 回は `tower_capture` による。一時ディレクトリを作る前に呼ばれるので、`$(...)` を使う経路に切り替わっている。
+      - `build_live_id_map` は、pane と ps の行の組を二重のループで比べている(4,182 回)。
+      - Aquarium は、`tower list --json` の応答から 1.5 秒の間隔で次を呼ぶ。キャッシュは 3 秒で失効するので、2 回に 1 回は一覧を作り直している。
+
+      ## やること
+      - 一覧の作成の fork を減らす。出力は変えない。
+      - `tower list --json` のキャッシュの持続時間を、呼び出しの間隔に合わせて延ばす。
+      - 変更の前後で、1 回の作成の CPU 時間と、Navigator と Aquarium の CPU 使用率を測る。
+
+      操作のあとの一覧の更新と、Navigator のキー操作への応答は遅くしない。
+
+      ## 完了条件
+      - [ ] Navigator の一覧の作成 1 回の fork の回数と CPU 時間が、変更前より減っている(数字を記録する)
+      - [ ] 一覧の出力が、変更の前後で同じである
+      - [ ] Navigator を開いているときの、Navigator と Aquarium の CPU 使用率の合計が、変更前より下がっている(数字を記録する)
+      - [ ] 操作のあとの一覧の更新が、変更前と同じ速さで行われる
+    labels:
+      - performance
