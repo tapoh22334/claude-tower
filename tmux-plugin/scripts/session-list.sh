@@ -228,7 +228,7 @@ if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_J
     mkdir -p "${list_json_cache%/*}" 2>/dev/null || true
     # Built by this same script with the cache off, into a file published
     # by rename, so a reader never sees half an array.
-    list_json_tmp="${list_json_cache}.$"
+    list_json_tmp="${list_json_cache}.$$"
     # Its mtime is the build's start, to the nanosecond: the cache file
     # takes it, and a registry change after it reads newer.
     : >"$list_json_tmp.start" 2>/dev/null || true
