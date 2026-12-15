@@ -214,6 +214,22 @@ _REBUILD_WANTED=0
 # _REBUILD_DONE_AT — which, once it actually ran in the parent shell, took
 # the "just finished, start the cool-off from now" branch and *delayed* the
 # rebuild by REBUILD_MIN_GAP instead of forcing it.
+# Is a terminal attached to the Navigator? With none, nobody sees the list,
+# so the timed rebuild waits NAV_IDLE_REBUILD_GAP instead of REBUILD_MIN_GAP
+# (#226). It still runs: the rebuild is also what records a /clear'd pane's
+# live id (record_live_id), clears stale done marks and seeds the seen marks,
+# and those must not stop while nobody looks. The first refresh tick after a
+# terminal attaches rebuilds at once. CLAUDE_TOWER_NAV_IDLE_REBUILD=1 keeps
+# the usual gap regardless (the tests drive detached Navigators).
+readonly NAV_IDLE_REBUILD_GAP="${CLAUDE_TOWER_NAV_IDLE_GAP:-60}"
+_NAV_UNWATCHED=0
+_nav_has_client() {
+    [[ "${CLAUDE_TOWER_NAV_IDLE_REBUILD:-0}" == 1 ]] && return 0
+    local clients
+    clients=$(nav_tmux list-clients -t "=$TOWER_NAV_SESSION" -F x 2>/dev/null) || return 0
+    [[ -n "$clients" ]]
+}
+
 _spawn_background_rebuild() {
     local force="${1:-}"
     local now
@@ -239,7 +255,18 @@ _spawn_background_rebuild() {
             _REBUILD_DONE_AT=$now
             return 0
         fi
-        if ((now - _REBUILD_DONE_AT < REBUILD_MIN_GAP)); then
+        local gap=$REBUILD_MIN_GAP
+        if _nav_has_client; then
+            # A terminal came back: what it sees may be an hour old.
+            if ((_NAV_UNWATCHED)); then
+                _NAV_UNWATCHED=0
+                gap=0
+            fi
+        else
+            _NAV_UNWATCHED=1
+            gap=$NAV_IDLE_REBUILD_GAP
+        fi
+        if ((now - _REBUILD_DONE_AT < gap)); then
             return 0
         fi
     fi

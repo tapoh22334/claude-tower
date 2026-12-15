@@ -8,3 +8,4 @@
 |---|---|---|
 | MCP | Model Context Protocol。Tower の MCP サーバー(`mcp/`)は、Claude などのアプリケーションにセッションの一覧と操作を提供する | list-json-shared-cache |
 | CPU | 中央処理装置。記録では、nuc11 の 4 コアに対する使用率と、処理が使った CPU 時間を指す | list-json-shared-cache |
+| tick | Navigator の常駐のループが、キーの入力を待つ 1 回の区切り。0.25 秒で、8 回に 1 回が一覧を読み込み直す refresh の tick である | nav-spinner-frame-reuse |

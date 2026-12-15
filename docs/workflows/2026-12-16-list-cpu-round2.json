@@ -1,0 +1,203 @@
+{
+  "id": "2026-12-16-list-cpu-round2",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/226",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "fix",
+    "traits": {
+      "heavy": true,
+      "ui": false,
+      "presented": false,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": true,
+      "tech_unknowns": false,
+      "observed_metrics": true,
+      "installed": true,
+      "bug": false,
+      "autonomous": true,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "#170 の続きとして、Navigator と Aquarium が一覧の作成に使う CPU を、表示と操作の応答を変えずに下げる。証拠:依頼文「CPU使用率の抑制を目的としてUXなどの影響を抑えつつ、さらに処理の最適化やタイミングの調整」。heavy は、触る本番ファイルが 3 つ以上(lib/list-snapshot.sh・lib/claude-sessions.sh・lib/nav/nav-build.sh・lib/nav/nav-render.sh・scripts/session-list.sh)と、#226 の完了条件が 4 つであることによる。observed_metrics は、効果を実機の CPU 使用率でしか確かめられないことによる(#226 の計測)。installed は、~/.tmux/plugins/claude-tower に入れて使うことによる。画面の見た目は変えないので ui と presented は false。"
+  },
+  "inputs": [],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "#226 を作った(apply.sh で Project に登録し、verify 済み)。作業はここから始め、ここで閉じる"
+    },
+    {
+      "part": "vf-orient",
+      "why": "作る価値を確かめる:CPU を下げる対象(Navigator の再構築と Aquarium の list --json)と、守る価値(表示と操作の応答)を、#226 の計測から決める。作らない選択肢(設定だけ変える)と比べる。設定だけを変えると決めたら、変える先は Tower の外(aquarium.service か Aquarium のリポジトリ)になるので、stopped に記録し、別の列で組み直す"
+    },
+    {
+      "part": "vf-requirements",
+      "why": "守る性質を要件にする:出力が変わらない、操作のあとの更新が遅れない、自動の更新の遅れの上限(Navigator・Aquarium・MCP の list_sessions のそれぞれで、何秒まで遅れてよいか。依頼者の決定 list-freshness-may-lag の範囲で決める)、CPU の目標。vf-articulate は通さない:新しい振る舞いを足さず、既存の振る舞いを保つ修正なので、要求の細かさはすべて「既存と同じ」に揃える"
+    },
+    {
+      "part": "vf-userflows",
+      "why": "Navigator を開いて見る・操作する、Aquarium で見る、MCP の list_sessions の 3 つの流れで、変更が体感に出る箇所を洗う"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "why": "受入のシナリオを書く:出力の同一性(変更前後の比較)、1 回の作成の fork の回数と CPU 時間、隔離した再構築の模擬で測る CPU(変更前の worktree と比べる)、操作のあとの即時の更新(既存の bats)。実機の CPU 使用率は受入の合否に入れない。マージ前は、入れてあるプラグインが変更前のコードのままだからである。実機の値は deploy の段で測る"
+    },
+    {
+      "part": "vf-harness",
+      "why": "受入のシナリオを実行できる形にする:変更前後の出力を比べる仕組み、fork と CPU 時間を測る仕組み(strace とトレース)、隔離した再構築の模擬の CPU を測る仕組み、実機の CPU 使用率を測る仕組み(/proc の積算。~/tmp/tower-cpu2/live.sh)。分節(articulation.md)はないので、すべての要求を同じ強さのゲートで扱う。受入の合否のしきい値(各 3 回測り、中央値で比べる)をここで決める。計測の道具 live.sh はリポジトリの value/ の機能のディレクトリに入れる"
+    },
+    {
+      "part": "vf-construct",
+      "why": "TDD で実装する:一時ディレクトリを作成の最初に開く、build_live_id_map の二重ループを連想配列にする、グループの見出しと並べ替えの fork を除く、list --json のキャッシュの持続時間を延ばす"
+    },
+    {
+      "part": "code-review",
+      "why": "tower-reviewer で差分を見る(CLAUDE.md の指定)。CONFIRMED の指摘は直してから PR にする"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "why": "受入のシナリオを実行する。単体・e2e・integration の bats と、mcp-server/tests の pytest をローカルでも実行する。integration の既存の失敗(#223)は、変更前の baseline と比べて分ける。外れて vf-construct に戻ったら、作り直した差分にもう一度 code-review(tower-reviewer)をかける"
+    },
+    {
+      "part": "ship",
+      "why": "PR を作る前に、research-history の判定で判断(キャッシュの持続時間を延ばすこと、グループの段で snapshot を保つこと)を節点にし、同じ PR に入れる。CI の結論を確かめてから gh pr merge --delete-branch でマージする。コミットと PR の作成の前に、日本語の文書と PR の本文に ja-review をかける"
+    },
+    {
+      "part": "deploy",
+      "why": "更新の前に、同じ道具(live.sh、180 秒)で、入れてあるプラグインの実機の CPU 使用率を測る(2026-12-16 01:41 の値は Navigator 8.6%・Aquarium 8.3%)。そのあと、入れてあるプラグインを最新の main にし、Navigator の list pane を作り直す。同じ道具で測り直し、セッション数とともに #226 に書く。下がらなければ、原因を調べ、工程の責任者が続けるか委ねるかを決める。比べる条件として、live.sh が出力する aqclients(Aquarium に接続しているブラウザの数)と navpids(Navigator の数)が前後で同じであることを確かめる。更新の前の計測の直前に、プラグインの HEAD が変更前のコミット(7a1b268)であることを確かめる"
+    },
+    {
+      "part": "safe-close",
+      "why": "提案箱、worktree の削除、Tower の完了を行う。deploy で測った実機の数字は #226 のコメントに書く(節点は ship で入れる)"
+    }
+  ],
+  "skipped": [],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 2,
+      "done": true
+    },
+    {
+      "name": "vf-acceptance-run",
+      "parts": [
+        "vf-acceptance-run"
+      ],
+      "what": "受入で外れたときに vf-construct へ戻り、走らせ直す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "revise",
+        "findings": [
+          {
+            "claim": "実機の CPU 使用率の受入が、変更前のコードが動いているマージ前に実行され、誤って vf-construct へ戻る(段の入力が欠けて、誤った前提で進む)",
+            "severity": "block",
+            "resolution": "実機の CPU を受入の合否から外し、受入は隔離した再構築の模擬で変更前の worktree と比べる。実機は deploy の段で測る、と vf-acceptance-write・vf-harness・deploy の why に書いた"
+          },
+          {
+            "claim": "更新の前に同じ道具で実機の値を測る段がない",
+            "severity": "note",
+            "resolution": "deploy の why に、更新の前に live.sh で測ることと、既に測った値を書いた"
+          },
+          {
+            "claim": "実機の数字が下がらなかったときの戻り先がない",
+            "severity": "note",
+            "resolution": "deploy の why に、責任者が続けるか委ねるかを決めると書いた"
+          },
+          {
+            "claim": "受入から vf-construct へ戻ったあとに code-review をやり直すと書いていない",
+            "severity": "note",
+            "resolution": "vf-acceptance-run の why に書いた"
+          },
+          {
+            "claim": "nfr_critical が false",
+            "severity": "note",
+            "resolution": "true にした"
+          },
+          {
+            "claim": "vf-articulate がないことを why に書いていない",
+            "severity": "note",
+            "resolution": "vf-requirements と vf-harness の why に理由を書いた"
+          },
+          {
+            "claim": "自動の更新の遅れの上限を要件で決めることが明確でない",
+            "severity": "note",
+            "resolution": "vf-requirements の why に、流れごとの遅れの上限を決めると書いた"
+          },
+          {
+            "claim": "判断の記録は ship で行うべき",
+            "severity": "note",
+            "resolution": "ship と safe-close の why を直した"
+          },
+          {
+            "claim": "manifest とワークフローが未コミットで、Issue に段の列がない",
+            "severity": "note",
+            "resolution": "check が通ったらコミットし、Issue に書く"
+          },
+          {
+            "claim": "mcp-server の pytest を走らせると書いていない",
+            "severity": "note",
+            "resolution": "vf-acceptance-run の why に書いた"
+          }
+        ]
+      },
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "deploy の比較で、Aquarium に接続しているブラウザの数と Navigator の数を揃えると書いていない",
+            "severity": "note",
+            "resolution": "deploy の why に aqclients と navpids を前後で確かめると書いた"
+          },
+          {
+            "claim": "更新の前の計測で、プラグインが変更前のコードかを確かめる手順がない",
+            "severity": "note",
+            "resolution": "deploy の why に HEAD の確認を書いた"
+          },
+          {
+            "claim": "vf-orient で設定だけを変えると決めたあとの経路がない",
+            "severity": "note",
+            "resolution": "vf-orient の why に stopped と組み直しを書いた"
+          },
+          {
+            "claim": "ja-review が why にない",
+            "severity": "note",
+            "resolution": "ship の why に書いた"
+          },
+          {
+            "claim": "受入の合否のしきい値を決める段がない",
+            "severity": "note",
+            "resolution": "vf-harness の why に、各 3 回の中央値で比べると書いた"
+          },
+          {
+            "claim": "計測の道具が ~/tmp とプラグインの未追跡のディレクトリにある",
+            "severity": "note",
+            "resolution": "プラグインの中の cpu2/ は組んだセッションが誤って作ったもので、削除した。live.sh は vf-harness でリポジトリに入れると why に書いた"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass"
+  }
+}

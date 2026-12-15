@@ -667,6 +667,14 @@ LIVE_PROCS_READY=""
 # ~/.claude/sessions/<pid>.json — bash-only, no fork. This is the value that
 # moves on /clear; argv keeps saying --resume <old>.
 _json_session_id() {
+    _json_session_id_set "$1" || return 1
+    printf '%s\n' "$JSON_SESSION_ID"
+}
+
+# The same into JSON_SESSION_ID. Call it bare: the list build asks it once
+# per pane, and $(...) was a fork apiece (#226).
+_json_session_id_set() {
+    JSON_SESSION_ID=""
     local f="$CLAUDE_LIVE_SESSIONS_DIR/$1.json" line sid
     [[ -r "$f" ]] || return 1
     IFS= read -r line <"$f" || [[ -n "$line" ]] || return 1
@@ -674,7 +682,7 @@ _json_session_id() {
     sid="${line#*\"sessionId\":\"}"
     sid="${sid%%\"*}"
     [[ -n "$sid" ]] || return 1
-    printf '%s\n' "$sid"
+    JSON_SESSION_ID="$sid"
 }
 
 # Build LIVE_ID_MAP and TOWER_PANE_TTYS for this build, and persist any live
@@ -703,17 +711,25 @@ build_live_id_map() {
     [[ -n "$pids" ]] || return 0
     ptys=$(ps -o pid=,tty= -p "$pids" 2>/dev/null || true)
 
+    # The claude pids on each tty, in ps's order, so a pane looks up its own
+    # tty instead of walking every ps row (#226: 55 panes x 76 rows).
     local session tty ppid ptty live registered from_json
+    local -A tty_pids=()
+    while read -r ppid ptty; do
+        [[ -n "$ppid" && -n "$ptty" && "$ptty" != "?" ]] || continue
+        tty_pids["/dev/$ptty"]+="${tty_pids["/dev/$ptty"]:+ }$ppid"
+    done <<<"$ptys"
     while IFS=$'\t' read -r session tty; do
         [[ "$session" == tower_* && -n "$tty" ]] || continue
-        while read -r ppid ptty; do
-            [[ -n "$ppid" && -n "$ptty" && "$ptty" != "?" ]] || continue
-            [[ "/dev/$ptty" == "$tty" ]] || continue
+        [[ -n "${tty_pids["$tty"]:-}" ]] || continue
+        for ppid in ${tty_pids["$tty"]}; do
             from_json=1
-            live=$(_json_session_id "$ppid") || {
+            if _json_session_id_set "$ppid"; then
+                live="$JSON_SESSION_ID"
+            else
                 from_json=""
                 live=$(awk -F'\t' -v p="$ppid" '$2==p{print $1; exit}' <<<"$table")
-            }
+            fi
             [[ -n "$live" ]] || continue
             LIVE_ID_MAP+="${session}"$'\t'"${live}"$'\n'
             registered="${session#tower_}"
@@ -724,7 +740,7 @@ build_live_id_map() {
                 record_live_id "$session" "$live" "pid $ppid, $tty"
             fi
             break
-        done <<<"$ptys"
+        done
     done <<<"$panes"
     # Sessions whose panes run one conversation between them (#176), one
     # awk per build so a row asks without forking.

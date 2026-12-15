@@ -62,6 +62,12 @@ export TOWER_TERM_LINES="${TOWER_TERM_LINES:-24}"
 # test of the cache turns it on.
 export CLAUDE_TOWER_LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-0}"
 
+# The Navigator skips its own rebuilds while no terminal is attached (#226).
+# The integration and e2e tests drive detached Navigators and wait for those
+# rebuilds, so they rebuild regardless; the tests of the skip stub
+# _nav_has_client.
+export CLAUDE_TOWER_NAV_IDLE_REBUILD="${CLAUDE_TOWER_NAV_IDLE_REBUILD:-1}"
+
 # Source the common library (without strict mode for testing)
 #
 # common.sh installs its own `trap ... EXIT` (spinner cleanup) and

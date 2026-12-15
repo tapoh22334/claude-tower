@@ -187,13 +187,15 @@ _json_line() {
 # The plain --json is kept for a few seconds and handed to every caller in
 # that time (#170, #207): Aquarium and the MCP server both poll it, and each
 # call worked the whole list out again, several seconds of CPU apiece.
+# 10 s, not 3 (#226): Aquarium asks 1.5 s after each answer, so a 3 s cache
+# had it rebuild every other call; 10 s matches the Navigator's own gap.
 # CLAUDE_TOWER_LIST_JSON_TTL seconds after the build finished, 0 to always
 # build. A change to the registry (a session added, renamed, removed, marked
 # done) touches the metadata directory; one made after the build started
 # reads newer than the cache file, whose mtime is set to that start, and the
 # next call builds afresh.
-LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-3}"
-[[ "$LIST_JSON_TTL" =~ ^[0-9]+$ ]] || LIST_JSON_TTL=3
+LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-10}"
+[[ "$LIST_JSON_TTL" =~ ^[0-9]+$ ]] || LIST_JSON_TTL=10
 list_json_cache="${TOWER_NAV_STATE_DIR:-/tmp/claude-tower}/list-json.cache"
 # Which sessions the answer is about: a probe pointed at another socket or
 # registry but at the default state directory must not answer for the real
