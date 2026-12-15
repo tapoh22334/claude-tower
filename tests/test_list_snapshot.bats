@@ -304,6 +304,26 @@ _outer() { local inner; tower_capture inner _out "in"; printf 'out(%s)' "$inner"
     [ "$(jq -r '.[0].state' <<<"$output")" = dormant ]
 }
 
+@test "list --json cache: calls that build at the same time each get the whole array" {
+    # Aquarium and the MCP server poll at once, so builds overlap. Each must
+    # write its own temporary files: with one shared name, the first to
+    # finish deleted the file the other was still writing, and that call
+    # failed with exit 1 (restore_sessions in the MCP server, 2026-12-15).
+    _live "$A"
+    _live "$B"
+    export CLAUDE_TOWER_LIST_JSON_TTL=30
+    local i
+    for i in 1 2 3 4; do
+        "$TOWER" list --json >"$BATS_TEST_TMPDIR/out$i" 2>"$BATS_TEST_TMPDIR/err$i" &
+    done
+    wait
+    for i in 1 2 3 4; do
+        [ "$(jq length <"$BATS_TEST_TMPDIR/out$i")" -eq 2 ]
+    done
+    # Nothing left behind but the cache itself.
+    [ -z "$(ls "$CLAUDE_TOWER_NAV_STATE_DIR" | grep 'list-json\.cache\.')" ]
+}
+
 @test "list --json cache: TTL 0 builds every time" {
     _live "$A"
     export CLAUDE_TOWER_LIST_JSON_TTL=0
