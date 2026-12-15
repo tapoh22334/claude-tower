@@ -57,6 +57,11 @@ unset $(compgen -v TOWER_)
 export TOWER_TERM_COLS="${TOWER_TERM_COLS:-80}"
 export TOWER_TERM_LINES="${TOWER_TERM_LINES:-24}"
 
+# tower list --json keeps its answer for a few seconds (#170). Tests change
+# the sessions and list again within that time, so the cache is off unless a
+# test of the cache turns it on.
+export CLAUDE_TOWER_LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-0}"
+
 # Source the common library (without strict mode for testing)
 #
 # common.sh installs its own `trap ... EXIT` (spinner cleanup) and

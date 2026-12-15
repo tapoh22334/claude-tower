@@ -44,6 +44,8 @@ session_attention() {
             # folder-trust dialog (#194), which is waiting on a person.
             if [[ -n "${3+set}" ]]; then
                 text="$3"
+            elif tower_snapshot_pane "$session_id"; then
+                text="$TOWER_PANE_TEXT"
             else
                 text=$(session_tmux capture-pane -t "=${session_id}:^" -p 2>/dev/null) || text=""
             fi
@@ -56,9 +58,13 @@ session_attention() {
             ;;
     esac
 
-    jsonl=$(find_session_jsonl "$(live_claude_id "$session_id")" 2>/dev/null) || jsonl=""
+    _memo_cid "$session_id"
+    _memo_jsonl "$MEMO_CID" || true
+    jsonl="$MEMO_JSONL"
     if [[ -n "${3+set}" ]]; then
         text="$3"
+    elif [[ "$state" != external ]] && tower_snapshot_pane "$session_id"; then
+        text="$TOWER_PANE_TEXT"
     elif [[ "$state" == external ]] ||
         ! text=$(session_tmux capture-pane -t "=${session_id}:^" -p 2>/dev/null); then
         # No pane to read (an external process): the transcript's age is all
@@ -82,12 +88,11 @@ session_attention() {
         ATTENTION=working
         return 0
     fi
-    local screen
     # The whole screen, not its tail: a prompt's choices can wrap above the
-    # last 8 lines (#195). || true: an empty screen has no line for grep to
-    # keep, and callers run under set -e with pipefail.
-    screen=$(grep -v '^$' <<<"$text") || true
-    case "$(classify_pane_wait "$screen")" in
+    # last 8 lines (#195). Blank lines dropped without a grep.
+    tower_nonblank_lines "$text"
+    _classify_pane_wait_set "$TOWER_NONBLANK"
+    case "$PANE_WAIT_KIND" in
         permission | question)
             ATTENTION=needs_approval
             return 0
