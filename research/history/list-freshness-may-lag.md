@@ -1,7 +1,6 @@
 ---
 id: list-freshness-may-lag
 kind: claim
-role: value
 title: 一覧の内容は多少古くてよいが、Navigator の表示と操作への応答は損なわない
 status: stated
 decided_by: requester
