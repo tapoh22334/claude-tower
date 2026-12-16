@@ -172,6 +172,13 @@ _stub_build() {
     [ "$(project_root_dir "$WT")" = "$WT" ]
 }
 
+@test "project add: a worktree path registers the main project and reports it" {
+    run --separate-stderr "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" project add "$WT"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$REPO" ]
+    [ "$(list_projects)" = "$REPO" ]
+}
+
 @test "project rm: a worktree path removes the main project and reports it" {
     register_project "$REPO"
     run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" project rm "$WT"

@@ -342,6 +342,42 @@ _stub_build() {
     [[ "$output" == *"project rm"* ]]
 }
 
+# --- tower project add ------------------------------------------------------
+
+@test "project add: registers a directory without a session and prints the canonical path" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add "$P1/"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cd "$P1" && pwd -P)" ]
+    project_registered "$P1"
+    [ -z "$(list_metadata)" ]
+}
+
+@test "project add: an already registered directory succeeds and is listed once" {
+    register_project "$P1"
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add "$P1"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(cd "$P1" && pwd -P)" ]
+    [ "$(wc -l <"$TOWER_PROJECTS_FILE")" -eq 1 ]
+}
+
+@test "project add: refuses a missing directory, no path, a relative path and two paths" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add "$BATS_TEST_TMPDIR/proj/nope"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add
+    [ "$status" -eq 2 ]
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add relative
+    [ "$status" -eq 2 ]
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" project add "$P1" "$P2"
+    [ "$status" -eq 2 ]
+    [ -z "$(list_projects)" ]
+}
+
+@test "project add: help lists it" {
+    run "$T" help
+    [[ "$output" == *"project add"* ]]
+}
+
 # --- review follow-ups --------------------------------------------------------
 
 @test "redirect: a dir: selection never reaches has-session (tmux would prefix-match a session named dir*)" {
