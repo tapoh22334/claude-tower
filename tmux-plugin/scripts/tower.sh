@@ -15,6 +15,7 @@
 #   open        Start a new session in a directory (optional initial prompt)
 #   ask         Put one question to a throwaway Claude in a directory
 #   project new Create a project directory, git init, start its first session
+#   project add Put a directory on the Navigator list (no session)
 #   project rm  Remove a project from the Navigator list
 #   delete      Delete session
 #   restore     Restore dormant session(s)
@@ -49,7 +50,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|ask|project new|project rm|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|ask|project new|project add|project rm|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -96,6 +97,8 @@ Commands:
     NAME          Project name (one path component)
     --in PARENT   Parent directory instead of ~/working
     --prompt / --prompt-file  as for open
+  project add   Put DIR on the Navigator list without starting a session
+    DIR           Existing directory; a worktree adds its repository
   project rm    Remove a project from the Navigator list (no sessions there)
     DIR           Project directory; the directory itself is untouched
   delete (rm)   Delete session
@@ -189,12 +192,16 @@ main() {
                     shift
                     exec "$SCRIPT_DIR/project-new.sh" "$@"
                     ;;
+                add)
+                    shift
+                    exec "$SCRIPT_DIR/project-add.sh" "$@"
+                    ;;
                 rm)
                     shift
                     exec "$SCRIPT_DIR/project-rm.sh" "$@"
                     ;;
                 *)
-                    handle_error "Unknown project subcommand: ${1:-<none>} (expected: new or rm)"
+                    handle_error "Unknown project subcommand: ${1:-<none>} (expected: new, add or rm)"
                     echo "Run 'tower.sh help' for usage"
                     exit 2
                     ;;

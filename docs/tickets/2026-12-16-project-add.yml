@@ -1,0 +1,28 @@
+# tower project add: セッションを始めずにプロジェクトを登録する。
+# 検証: PYTHONPATH=~/.claude/skills/github-tickets/scripts ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-16-project-add.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: project-add
+    issue: 229
+    title: セッションを始めずにディレクトリを Navigator に登録する tower project add を追加する
+    body: |
+      ## 背景
+      2026-12-16 に利用者が、新しいプロジェクトの始め方を決めた。ops のセッションがリポジトリを作って Tower に登録し、具体的な作業はそのリポジトリのセッションに渡す。
+
+      ops の `scripts/new-project` が登録を担当する。しかし、登録だけをするコマンドがない。そのため、このスクリプトは `lib/common.sh` を source して `register_project` を直接呼んでいる。内部の関数に依存しているので、関数の名前や引数が変わると、ops のスクリプトが動作しなくなる。
+
+      ## やること
+      `tower project add <dir>` で、セッションを始めずにディレクトリをプロジェクトの一覧に登録できるようにする。引数と出力は `project rm` に合わせる。
+
+      ## 完了条件
+      - [ ] 成功したときは、正規化したパスを stdout に 1 行出力する
+      - [ ] 登録済みのディレクトリを渡したときは、何も変えずに成功する
+      - [ ] 存在しないディレクトリは exit 1、引数がないときと相対パスは exit 2 で拒否する
+      - [ ] worktree のパスを渡すと、リポジトリ本体のパスを登録する
+      - [ ] `tower.sh help` に `project add` の行がある(ops のスクリプトは、この行の有無で新しいコマンドを使うかを決める)
+      - [ ] tower スキルの SKILL.md に、`project add` の使い方が 1 行ある
