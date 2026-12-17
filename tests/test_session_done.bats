@@ -318,3 +318,116 @@ _transcript() { find_session_jsonl "$A"; }
     grep -q '^offset=' "$TOWER_METADATA_DIR/tower_$A.done"
     [ "$(session_done_summary "tower_$A")" = "$SUMMARY" ]
 }
+
+
+# --- closing a done session is not new work (#232) -------------------------
+# A full-auto session runs safe-close itself and marks itself done. When the
+# owner then sends /safe-close as well, that prompt used to take the mark
+# off, the second safe-close found nothing left to do and did not mark it
+# again, and the row fell back to ✚ (never opened) or a blank icon.
+
+# The entries Claude Code writes for a typed /safe-close: the command, then
+# the skill's text as a meta entry.
+_safe_close_entries() {
+    local args="${1:-}"
+    local cmd='<command-message>safe-close</command-message>\n<command-name>/safe-close</command-name>'
+    [[ -n "$args" ]] && cmd+="\n<command-args>${args}</command-args>"
+    printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"'"$cmd"'"}}'
+    printf '%s\n' '{"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: /home/u/.claude/skills/safe-close"}]}}'
+}
+
+@test "done: a /safe-close typed after the mark keeps it" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    _safe_close_entries >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "tower_$A" ]
+}
+
+@test "done: /safe-close with arguments keeps it too" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    _safe_close_entries "このチケットで閉じたい" >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "tower_$A" ]
+}
+
+@test "done: /safe-close as plain text keeps it" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"/safe-close"}}' >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "tower_$A" ]
+}
+
+@test "done: another slash command after the mark still takes it off" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    printf '%s\n' '{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"<command-message>compute</command-message>\n<command-name>/compute</command-name>"}}' >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "" ]
+}
+
+@test "done: a prompt after the /safe-close still takes it off" {
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    _safe_close_entries >>"$(_transcript)"
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"やっぱり続けて"}}' >>"$(_transcript)"
+    run --separate-stderr "$T" list --done
+    [ "$output" = "" ]
+}
+
+@test "send: /safe-close keeps the done mark" {
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    mark_session_done "tower_$A" "$SUMMARY"
+    run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" "/safe-close"
+    [ "$status" -eq 0 ]
+    is_session_done "tower_$A"
+}
+
+@test "send: another command that starts with /safe-close takes the mark off" {
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    mark_session_done "tower_$A" "$SUMMARY"
+    run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" "/safe-closer"
+    [ "$status" -eq 0 ]
+    run ! is_session_done "tower_$A"
+}
+
+@test "send: /safe-close after a space is not the command and takes the mark off" {
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    mark_session_done "tower_$A" "$SUMMARY"
+    run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" " /safe-close"
+    [ "$status" -eq 0 ]
+    run ! is_session_done "tower_$A"
+}
+
+@test "Navigator: a never-opened session that marked itself done and was then sent /safe-close shows ✔, not ✚" {
+    mark_session_new "tower_$A"
+    run --separate-stderr env -u TMUX -u TMUX_PANE "$T" "done" --session "tower_$A" --summary x
+    [ "$status" -eq 0 ]
+    _safe_close_entries >>"$(_transcript)"
+    run bash -c '
+        export CLAUDE_TOWER_METADATA_DIR="'"$CLAUDE_TOWER_METADATA_DIR"'"
+        export CLAUDE_PROJECTS_DIR="'"$CLAUDE_PROJECTS_DIR"'"
+        export CLAUDE_HISTORY_FILE="'"$CLAUDE_HISTORY_FILE"'"
+        export CLAUDE_TOWER_NAV_SOCKET="donemark-nav-$$"
+        export CLAUDE_TOWER_SESSION_SOCKET="donemark-sess-$$"
+        source "'"$PROJECT_ROOT"'/tmux-plugin/scripts/navigator-list.sh"
+        set +e
+        tput() { case "$1" in cols) echo 80 ;; lines) echo 24 ;; ed) printf "" ;; *) command tput "$@" 2>/dev/null ;; esac; }
+        _session_label() { echo "t-${1#tower_}"; }
+        mark_session_seen() { :; }
+        init_session_seen() { :; }
+        count_unregistered_processes_in_dir() { echo 0; }
+        count_active_subagents() { echo 0; }
+        is_session_unread() { return 1; }
+        list_all_sessions() { echo "tower_'"$A"':active"; }
+        build_session_list
+        printf "%s\n" "${SESSION_DISPLAYS[@]}" | sed -E "s/\x1b\[[0-9;?]*[a-zA-Z]//g"
+    '
+    [ "$status" -eq 0 ]
+    # ⎇ may stand between: the test's work dir sits inside this repository.
+    [[ "$output" == *"✔ "*"t-$A"* ]]
+    [[ "$output" != *"✚"* ]]
+    is_session_new "tower_$A"
+}

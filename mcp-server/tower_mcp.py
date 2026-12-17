@@ -104,7 +104,8 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   when the user asks what is finished, use list_sessions(done=true) and read
   each summary aloud, then offer remove_session for the ones they confirm.
   mark_session_done marks a session done with a summary (clear=true takes the
-  mark off); sending a session a new message also takes it off.
+  mark off); sending a session a new message also takes it off, except
+  /safe-close, which only closes it.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).

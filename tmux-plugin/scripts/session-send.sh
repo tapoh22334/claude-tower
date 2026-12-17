@@ -159,7 +159,8 @@ if ! session_tmux send-keys -t "$target" Enter; then
     exit 1
 fi
 
-# New work: the session is no longer done (#186).
-clear_session_done "$SESSION"
+# New work: the session is no longer done (#186). Asking it to close is
+# not new work (#232).
+prompt_closes_session "$TEXT" || clear_session_done "$SESSION"
 handle_success "Sent to ${SESSION#tower_}" >&2
 echo "$SESSION"

@@ -1,0 +1,44 @@
+# 完了の印を付けたあとに /safe-close を送ると、印が解除されて ✚ に戻る。
+# 検証: PYTHONPATH=~/.claude/skills/github-tickets/scripts ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-17-done-mark-safe-close.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: done-mark-safe-close
+    issue: 232
+    title: 完了の印を付けたセッションに /safe-close を送ると印が解除され、Navigator の記号が ✚ に戻る
+    labels: [bug]
+    body: |
+      ## 症状
+      2026-12-17 に利用者が報告した。full-auto のまま safe-close まで進めて完了になったセッションが、Navigator の一覧で ✔ にならず、新規作成の ✚ のまま残る。
+
+      ## 原因
+      完了の印(`<id>.done`)は、印を付けたあとの会話に利用者の入力があると解除される(`session_done_refresh`)。`tower send` も、送った時点で印を解除する。full-auto のセッションは safe-close を自分で実行し、印を付ける。そのあとで利用者が `/safe-close` を送ると、この入力が新しい作業として扱われ、印が解除される。2 回目の safe-close は、残る作業がないと判断して印を付け直さない。一度も開いていないセッションには新規作成の印(`.new`)が残っているため、記号は ✚ に戻る。開いたことのあるセッションでは、記号がなくなる。
+
+      ローカルの会話の記録では、印が解除された 4 件(`9309d057`・`9f03e0d2`・`37daaa30`・`8a49a10a`)は、どれも印のあとに届いた `/safe-close` で解除されていた。`9309d057` は、報告の時点で ✚ を表示していた。
+
+      ## やること
+      セッションを閉じるだけの入力(`/safe-close`。引数の有無を問わない)は、新しい作業として扱わない。会話の記録の判定と `tower send` の両方で、完了の印を残す。
+
+      ## 完了条件
+      - [ ] 印のあとに `/safe-close` を入力しても、印が残る(コマンドとしての入力、引数つきの入力、コマンドでない入力)
+      - [ ] `tower send <session> /safe-close` で印が残る
+      - [ ] ほかのコマンドや通常の入力では、これまでどおり印が解除される
+      - [ ] 一度も開いていないセッションが印を付けたあとに `/safe-close` を受けても、Navigator に ✔ を表示する
+      - [ ] 手動で完了にした場合の ✔ と、新規作成の直後の ✚ の表示が変わらない
+
+  - key: done-mark-over-approval
+    title: 完了の印のあるセッションが許可の確認や質問を出しても、Navigator が ✔ と要約のカードを表示し続けるかを調べる
+    labels: [triage]
+    body: |
+      ## 懸念
+      Navigator は、完了の印のあるセッションに、動作中のスピナーや ✚ より優先して ✔ を表示する(#186)。一覧にフォーカスがあるときは、view にセッションの画面ではなく要約のカードを表示する(`view_shows_done_card`)。そのため、印のあるセッションが許可の確認や AskUserQuestion を出しても、一覧からは気づけない。
+
+      #232(https://github.com/tapoh22334/claude-tower/issues/232)で、`/safe-close` の入力では印を解除しないように変えた。そのため、利用者が完了済みのセッションに `/safe-close` を送ると、その処理の間も ✔ が表示される。この間に safe-close が確認を出しても、一覧からは気づけない。以前から、印のあとにバックグラウンドの処理の通知でセッションが再開した場合にも起きうる。#232 のレビュー(tower-reviewer)で指摘された。
+
+      ## 調べること
+      - 印のあるセッションが確認を出したときに、一覧の記号と view がどう見えるかを確かめる
+      - 確認を出しているセッションでは、✔ より確認の状態を優先して表示すべきかを決める。一覧の構築で画面を読む費用も見積もる
