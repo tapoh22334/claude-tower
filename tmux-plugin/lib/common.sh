@@ -1318,14 +1318,29 @@ clear_session_done() {
     rm -f "${TOWER_METADATA_DIR}/${1}.done" 2>/dev/null || true
 }
 
+# Whether prompt text $1 only asks the session to close (#232): /safe-close,
+# with or without arguments. Closing a done session is not new work, so it
+# keeps the done mark. A full-auto session runs safe-close by itself and
+# marks itself done; the owner sending /safe-close as well used to take the
+# mark off, and the second safe-close, finding nothing left to do, did not
+# mark it again. session_done_refresh skips the same prompt in a transcript.
+# Text with a space before the slash is not a command to Claude Code, and the
+# transcript check would count it as a prompt, so it does not count here
+# either.
+prompt_closes_session() {
+    [[ "$1" == /safe-close || "$1" == "/safe-close"[[:space:]]* ]]
+}
+
 # Take the done mark off when the person has given the session new work since
 # it was marked: a prompt in the transcript after the recorded offset, or a
 # different conversation in its pane (/clear). Typing into the session in the
 # Navigator's view is the common way back to work, and it goes through no
 # Tower command. Only prompts count: Claude's own report after `tower done`,
 # tool results, meta entries and harness notifications do not (the same
-# rules as the MCP server's _is_prompt). A mark without a recorded transcript
-# is left alone.
+# rules as the MCP server's _is_prompt), and neither does /safe-close
+# (prompt_closes_session): typed as a command, Claude Code writes it as
+# <command-message>safe-close…, and its skill text as a meta entry. A mark
+# without a recorded transcript is left alone.
 #   $1 session id   $2 the session's transcript now ("" when unknown)
 session_done_refresh() {
     local session_id="$1" now="${2:-}" file key value marked="" offset="" size
@@ -1349,7 +1364,9 @@ session_done_refresh() {
         grep -F '"type":"user"' |
         grep -v -e '"isMeta":true' -e '"isCompactSummary":true' -e '"tool_use_id"' \
             -e '"content":"<task-notification' -e '"content":"<system-reminder' \
-            -e '"text":"<task-notification' -e '"text":"<system-reminder' >/dev/null; then
+            -e '"text":"<task-notification' -e '"text":"<system-reminder' \
+            -e '"content":"<command-message>safe-close</command-message>' \
+            -e '"content":"/safe-close"' -e '"content":"/safe-close ' >/dev/null; then
         clear_session_done "$session_id"
     fi
     return 0

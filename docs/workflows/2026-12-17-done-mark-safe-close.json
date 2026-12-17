@@ -1,0 +1,202 @@
+{
+  "id": "2026-12-17-done-mark-safe-close",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/232",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "fix",
+    "traits": {
+      "heavy": true,
+      "ui": false,
+      "presented": false,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": true,
+      "autonomous": true,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼:full-auto のまま safe-close まで進めて完了になったセッションの記号が、Navigator で ✚ のまま残り ✔ にならない(2026-12-17 本人報告)。観測(origin/main 6fd078a):nav-build.sh 284〜292 行は ✔ を ✚ より優先しており、表示の優先順位は正しい。~/.claude-tower/metadata で .done が残る 9 件は一覧のキャッシュで ✔。印を付けたあとに .done が消えた登録中の 4 件(9309d057・9f03e0d2・37daaa30・8a49a10a)は、どれも印のあとに届いた /safe-close の入力で session_done_refresh(common.sh)が印を外していた。9309d057 は .new が残り ✚ を表示している。tower send(session-send.sh)も送った時点で印を外す。原因は「閉じるだけの入力を新しい作業と数える」こと。heavy は true:触る本番ファイルが 4 つ(common.sh・session-send.sh・tower_mcp.py の説明文・skills/tower/SKILL.md)で、Issue の完了条件が 5 つある。ただし、画面・コマンドは増えず、既存の振る舞い(完了の ✔)の回復である。振る舞いの変更は、新しい入力で印を解除する規則への /safe-close の例外 1 つである。そのため value-forge の段は省き、理由を skipped に書く。ui は false:表示の部品は変えない。installed は true:~/.tmux/plugins/claude-tower のチェックアウトを make update で更新しないと利用者に届かない。autonomous は true(full-auto)。レビューは CLAUDE.md が名指しする tower-reviewer を使う。"
+  },
+  "inputs": [
+    "request"
+  ],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "同じ症状の Issue を探し(#189 は印の解除後に ✔ が残る逆向きの問題で別件)、無いので manifest で作る。worktree を origin/main から作り、共有のチェックアウトを使わない"
+    },
+    {
+      "part": "systematic-debugging",
+      "why": "会話の記録と ~/.claude-tower/metadata の印を突き合わせ、印が消えた経路を特定する。表示の優先順位・キャッシュ・更新のきっかけ・古いコードの常駐を順に確かめ、外れた 4 件の共通点(印のあとの /safe-close)を原因とする"
+    },
+    {
+      "part": "tdd-change",
+      "why": "/safe-close のあとに印が残ること、tower send でも残ること、ほかの入力では外れること、Navigator で ✔ になることを RED のテストにしてから、session_done_refresh と session-send.sh を直す。base(origin/main)で RED を確かめる"
+    },
+    {
+      "part": "code-review",
+      "why": "PR の前に tower-reviewer で差分を見る。印と画面の食い違い、✚ と手動の ✔ を壊していないかを確かめる"
+    },
+    {
+      "part": "ship",
+      "why": "PR を作り、gh-ci-wait で CI の完了を確かめてからマージする。e2e と integration は make test に入らないため、手元でも実行する。PR の本文は ja-review を通して stamp する。PR の本文に base で RED、修正後に GREEN の結果を書く。Issue #232 には、閉じる前に何を・なぜ直したかのコメントを書く"
+    },
+    {
+      "part": "deploy",
+      "why": "マージのあと make -C ~/.tmux/plugins/claude-tower update で、利用者の環境の plugin を更新し、Navigator と MCP サーバーを再起動する。更新後のチェックアウトに修正があることを確かめる。Navigator は再起動で閉じるので、完了の報告で伝える。修正の前に印を外された登録中のセッションは、deploy のあとで印を付け直すかを判断し、記録する。skills/tower/SKILL.md は ~/.claude/skills/tower から共有のチェックアウト(~/working/claude-tower)の main を指すため、そのチェックアウトが main で変更がないときに限り git pull --ff-only で更新する。枝は切り替えない。印を付け直すかの判断は Issue #232 のコメントと完了の報告に書く。付け直すときの要約は、そのセッションが以前に付けた要約(会話の記録にある)を使う"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・作業データ・worktree を片付け、Tower でこのセッションを完了にする"
+    }
+  ],
+  "skipped": [
+    {
+      "part": "vf-orient",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    },
+    {
+      "part": "vf-requirements",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    },
+    {
+      "part": "vf-userflows",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    },
+    {
+      "part": "vf-construct",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "reason": "既存の振る舞い(#186 の完了の ✔)の回復である。振る舞いの変更は「新しい入力で印を解除する」規則に /safe-close の例外を 1 つ足すことだけで、Issue #232 の完了条件 5 つがそれを決めている。価値の仮説・要求・利用の流れは #186 のまま変わらない。完了条件を tests/test_session_done.bats の受入のテストに写し、tdd-change で RED と GREEN を確かめる"
+    }
+  ],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "systematic-debugging",
+      "parts": [
+        "systematic-debugging"
+      ],
+      "what": "原因の仮説を立てて確かめることを繰り返す",
+      "max": 3,
+      "count": 0
+    },
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "閉じるだけの入力(/safe-close)は新しい作業ではない",
+      "origin": "session",
+      "note": "safe-close の段 4 は、閉じると決まったときに完了にする。閉じる依頼で印を外す理由はない",
+      "source": "systematic-debugging"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "revise",
+        "findings": [
+          {
+            "claim": "heavy を false にしているが、本番のファイル 4 つと完了条件 5 つで実装(重)の観測条件に当たる",
+            "severity": "block",
+            "resolution": "heavy を true にし、value-forge の 6 段を省く理由を skipped に書いた"
+          },
+          {
+            "claim": "反証のレビューの前に段を実行しており、base で RED を確かめたかが記録からわからない",
+            "severity": "note",
+            "resolution": "origin/main の worktree に新しいテストを写して実行し、7 件中 5 件が落ちることを確かめた。PR の本文に書く"
+          },
+          {
+            "claim": "Issue を閉じるときのコメントの段がない",
+            "severity": "note",
+            "resolution": "ship の why に書いた"
+          },
+          {
+            "claim": "既に印を外された 4 件は deploy のあとも戻らない",
+            "severity": "note",
+            "resolution": "deploy の why に、付け直すかの判断を書いた"
+          },
+          {
+            "claim": "make update で Navigator が閉じる",
+            "severity": "note",
+            "resolution": "deploy の why に書いた。完了の報告で伝える"
+          },
+          {
+            "claim": "PR の本文の ja-review と、議論のグラフに記録するかの判定が why にない",
+            "severity": "note",
+            "resolution": "ship の why に ja-review を書いた。記録の判定は ship の段で PR の前に行う"
+          }
+        ]
+      },
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "skipped の理由「新しい振る舞いを約束しない」が、/safe-close の例外という振る舞いの変更と食い違う",
+            "severity": "note",
+            "resolution": "skipped の理由と case.summary を直した"
+          },
+          {
+            "claim": "make update は skills/tower/SKILL.md を利用者に届けない",
+            "severity": "note",
+            "resolution": "deploy の why に、共有のチェックアウトを pull --ff-only で更新する条件を書いた"
+          },
+          {
+            "claim": "記録の判定は safe-close ではなく ship の段で行う",
+            "severity": "note",
+            "resolution": "第 1 回の resolution を直した"
+          },
+          {
+            "claim": "ワークフローのコミットと Issue へのコメントの段がない",
+            "severity": "note",
+            "resolution": "手順 6 として、このあとコミットし、Issue にコメントする"
+          },
+          {
+            "claim": "原因を Issue のコメントでなく本文に書いた",
+            "severity": "note",
+            "resolution": "本文の原因の節で足りるため直さない"
+          },
+          {
+            "claim": "印を付け直すかの判断の記録先と要約が決まっていない",
+            "severity": "note",
+            "resolution": "deploy の why に書いた"
+          },
+          {
+            "claim": "新しい試験は 9 件あり、PR の本文の件数を合わせる必要がある",
+            "severity": "note",
+            "resolution": "base で 9 件を実行し直し、PR の本文の件数を直す"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass"
+  }
+}
