@@ -31,6 +31,7 @@ tasks:
       - [ ] 手動で完了にした場合の ✔ と、新規作成の直後の ✚ の表示が変わらない
 
   - key: done-mark-over-approval
+    issue: 233
     title: 完了の印のあるセッションが許可の確認や質問を出しても、Navigator が ✔ と要約のカードを表示し続けるかを調べる
     labels: [triage]
     body: |
