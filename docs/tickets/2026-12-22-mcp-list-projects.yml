@@ -1,0 +1,31 @@
+# MCP の list_projects: セッションを始められるプロジェクトの一覧を返す。
+# 検証: PYTHONPATH=~/.claude/skills/github-tickets/scripts ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-22-mcp-list-projects.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: mcp-list-projects
+    issue: 235
+    title: MCP の連携ツールで、セッションを始められるプロジェクトの一覧を取得できるようにする
+    body: |
+      ## 背景
+      2026-12-22 に利用者から報告があった。MCP の連携ツール(`mcp-server/tower_mcp.py`)では、セッションの一覧しか取得できない。そのため、音声の会話で新しいセッションを始めるときに、立ち上げ先のプロジェクトの名前を確かめられない。
+
+      `start_session` は、プロジェクトを次のどれかで受け取る。パス、`~/working` の下の名前、既存のセッションのディレクトリの名前である。しかし、受け取れる名前の一覧を返すツールがない。Navigator に登録したプロジェクト(`~/.claude-tower/metadata/projects.list`)のうち、`~/working` の外にあり、セッションがないものは、名前では指定できない。
+
+      ## 作業内容
+      - `tower project list` を追加する。Navigator に登録したプロジェクトと、`~/working` の直下のディレクトリを出力する。`--json` では、名前・ディレクトリ・登録の有無を返す
+      - MCP に `list_projects` を追加する。`tower project list --json` の結果に、各プロジェクトのセッションの数と最後の活動の時刻を加えて返す
+      - `start_session` が、登録したプロジェクトの名前も受け取れるようにする
+
+      ## 完了条件
+      - [ ] `list_projects` が、各プロジェクトの名前・ディレクトリ・`start_session` にそのまま渡せる値(`project`)・セッションの数を返す
+      - [ ] `list_projects(query=...)` で、名前かディレクトリに含まれる語で絞り込める
+      - [ ] `~/working` の外にある登録したプロジェクトも、返した `project` を `start_session` に渡すと、そのディレクトリでセッションが始まる
+      - [ ] `~/working` の直下の git の worktree(`.git` がファイルのもの)は一覧に含めない。リポジトリ本体と重複するためである
+      - [ ] `tower.sh help` に `project list` の行がある
+      - [ ] MCP の説明文(INSTRUCTIONS)と tower スキルの SKILL.md に、`list_projects` と `tower project list` の使い方がある
+      - [ ] `make update` のあと、claude.ai の連携ツールから `list_projects` を呼べる

@@ -37,6 +37,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「全セッションの名前を最新の内容にして」「全体の名前を付け直して」 | **全体の名前を付け直す** | 下の「全体の名前を付け直す」の手順 |
 | 「全セッションをリストアして」「休眠中のを全部戻して」 | **まとめて復元する** | 下の「まとめて復元する」の手順 |
 | 「これは foo で続けよう」「foo プロジェクトに移って」「別プロジェクトでやろう」 | **別プロジェクトで続ける** | 要約を書いて `$TOWER open <dir> --prompt-file -` に流す |
+| 「どんなプロジェクトがある?」「splitflap ってどこだっけ」 | **プロジェクトの一覧を見る** | `$TOWER project list`(`--json` で name・dir・registered) |
 | 「新しいプロジェクト bar を始めたい」「bar というリポジトリを作って」 | **新しいプロジェクトを始める** | `$TOWER project new bar [--prompt-file -]` |
 | 「止まってるセッションある?」「いま動いてるのはどれ?」 | **全体の状態を見る** | `$TOWER list --json` |
 | 「payments のセッションは何で止まってる?」 | **他のセッションを調べる** | 下の「他のセッションを調べる・伝える」の手順 |
@@ -48,7 +49,9 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
 - `open` の `<dir>` は既存ディレクトリ。利用者が名前しか言わないときは
-  `~/working/<name>` を候補にして `ls -d` で実在を確かめてから渡す。無ければ
+  `$TOWER project list` から名前の合うものを選んで渡す(Navigator に載せたプロジェクトと
+  `~/working` の直下。worktree は含まない)。MCP(claude.ai の tower コネクター)では、
+  同じ一覧を `list_projects` が返す。合うものが無ければ
   「新しいプロジェクトを始める」の意図かを一言で確認する(これは判断が分かれる
   ので聞いてよい)。
 - `project new` の親は既定で `~/working`。別の場所は `--in <parent>`。GitHub 上の
