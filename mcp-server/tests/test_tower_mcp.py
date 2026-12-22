@@ -861,14 +861,14 @@ def _projects_fixture(fake_tower, tmp_path, monkeypatch):
     infra.mkdir(parents=True)
     monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: home))
     projects = [
-        {"name": "monitoring", "dir": str(infra), "registered": True},
-        {"name": "payments", "dir": str(working / "payments"), "registered": True},
-        {"name": "sound", "dir": str(working / "sound"), "registered": False},
+        {"name": "monitoring", "dir": str(infra), "registered": True, "sessions": ["tower_ccc"]},
+        {"name": "payments", "dir": str(working / "payments"), "registered": True, "sessions": ["tower_aaa", "tower_bbb"]},
+        {"name": "sound", "dir": str(working / "sound"), "registered": False, "sessions": []},
     ]
     (fake_tower.dir / "projects.json").write_text(json.dumps(projects))
     data = json.loads((fake_tower.dir / "list.json").read_text())
     data[0]["dir"] = str(working / "payments")            # 600 s ago
-    data[1]["dir"] = str(working / "payments" / "sub")    # 3 days ago, under payments
+    data[1]["dir"] = str(working / "payments-wt")         # 3 days ago, a worktree of payments
     data[2]["dir"] = str(infra)                           # 5 s ago
     (fake_tower.dir / "list.json").write_text(json.dumps(data))
     return SimpleNamespace(working=working, infra=infra)
@@ -889,9 +889,11 @@ def test_list_projects_returns_fields_in_recent_order(fake_tower, tmp_path, monk
 
 
 def test_list_projects_query_filters(fake_tower, tmp_path, monkeypatch):
-    # REQ-010-006: words in the name or the path, any case.
+    # REQ-010-006: every word in the name or the path, any case, in any order.
     _projects_fixture(fake_tower, tmp_path, monkeypatch)
     assert [p["name"] for p in tower_mcp.list_projects("PAY")] == ["payments"]
+    assert [p["name"] for p in tower_mcp.list_projects("monitoring srv")] == ["monitoring"]
+    assert tower_mcp.list_projects("payments srv") == []
     assert [p["name"] for p in tower_mcp.list_projects("srv")] == ["monitoring"]
     assert tower_mcp.list_projects("nothing") == []
 
@@ -930,6 +932,18 @@ def test_start_session_resolves_a_registered_project_name(fake_tower, tmp_path, 
     (fake_tower.dir / "projects.json").write_text(json.dumps(projects))
     with pytest.raises(ToolError, match="Several projects"):
         tower_mcp.start_session("monitoring")
+
+
+def test_a_session_folder_of_the_same_name_does_not_shadow_a_listed_project(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-008: a session in some other folder named "monitoring" leaves the listed project unique.
+    f = _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    stray = tmp_path / "repo" / "monitoring"
+    stray.mkdir(parents=True)
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[2]["dir"] = str(stray)
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    assert tower_mcp.start_session("monitoring")["dir"] == str(f.infra)
+    assert tower_mcp.list_projects("monitoring")[0]["project"] == "monitoring"
 
 
 def test_list_projects_is_documented():

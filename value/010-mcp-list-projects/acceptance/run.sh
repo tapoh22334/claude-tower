@@ -14,7 +14,7 @@ TAP="$OUT/evidence/bats.tap"
 PYT="$OUT/evidence/pytest.txt"
 (cd "$ROOT" && bats --formatter tap tests/test_acceptance_010.bats) >"$TAP" 2>&1
 rc=$?
-(cd "$ROOT/mcp-server" && uv run --frozen --group dev pytest -v tests/test_tower_mcp.py -k 'list_projects or registered_project') >"$PYT" 2>&1
+(cd "$ROOT/mcp-server" && uv run --frozen --group dev pytest -v tests/test_tower_mcp.py -k 'list_projects or registered_project or listed_project') >"$PYT" 2>&1
 prc=$?
 python3 - "$HERE/010-mcp-list-projects.feature" "$TAP" "$PYT" "$OUT/results.json" "$(basename "$OUT")" <<'PY'
 import json, re, sys

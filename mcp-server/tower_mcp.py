@@ -537,10 +537,15 @@ def _projects() -> list[dict[str, Any]]:
 
 
 def _named(want: str, projects: list[dict[str, Any]], sessions: list[dict[str, Any]]) -> list[str]:
-    """Existing directories a bare name could mean, besides ~/working/<name>: listed projects, then session dirs."""
-    dirs = [p["dir"] for p in projects if p.get("name") == want]
-    dirs += [s["dir"] for s in sessions if s.get("dir") and Path(s["dir"]).name == want]
-    return sorted({d for d in dirs if Path(d).is_dir()})
+    """Existing directories a bare name could mean, besides ~/working/<name>.
+
+    Listed projects first; the directories of sessions only when no listed project has the name, so a
+    session in some other folder of the same name does not make a project on the list ambiguous.
+    """
+    dirs = {p["dir"] for p in projects if p.get("name") == want and Path(p["dir"]).is_dir()}
+    if not dirs:
+        dirs = {s["dir"] for s in sessions if s.get("dir") and Path(s["dir"]).name == want and Path(s["dir"]).is_dir()}
+    return sorted(dirs)
 
 
 def _project_dir(project: str) -> str:
@@ -568,25 +573,28 @@ def list_projects(query: str = "") -> list[dict[str, Any]]:
 
     Most recently active first; projects without sessions follow by name. Pass project (not name) to
     start_session or ask_project: it is the name when the name alone finds that directory, else the path.
-    query keeps only projects whose name or directory contains it (any case).
+    query keeps only projects whose name or directory contains every word of it (any case).
+    sessions counts Tower's sessions in the project as the Navigator groups them (a worktree's session
+    counts for its repository).
     """
     projects = _projects()
     sessions = _sessions()
+    activity = {s["id"]: int(s.get("last_activity") or 0) for s in sessions}
     home_working = Path.home() / "working"
-    want = query.strip().lower()
+    words = query.lower().split()
     out = []
     for p in projects:
         name, directory = p.get("name", ""), p.get("dir", "")
-        if want and want not in name.lower() and want not in directory.lower():
+        if not all(w in f"{name} {directory}".lower() for w in words):
             continue
-        inside = [s for s in sessions if s.get("dir") and (s["dir"] == directory or s["dir"].startswith(directory + "/"))]
-        latest = max((int(s.get("last_activity") or 0) for s in inside), default=0)
+        ids = p.get("sessions") or []
+        latest = max((activity.get(i, 0) for i in ids), default=0)
         if (home_working / name).is_dir():
             by_name = str(home_working / name) == directory
         else:
             by_name = _named(name, projects, sessions) == [directory]
         out.append({"name": name, "project": name if by_name else directory, "dir": directory,
-                    "registered": bool(p.get("registered")), "sessions": len(inside),
+                    "registered": bool(p.get("registered")), "sessions": len(ids),
                     "last_activity": _ago(latest) if latest else "", "_t": latest})
     out.sort(key=lambda r: (-r["_t"], r["name"]))
     for r in out:
