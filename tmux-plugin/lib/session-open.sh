@@ -88,6 +88,8 @@ open_session_in_dir() {
     fi
     save_metadata "$id" "" "$dir"
     mark_session_new "$id"
+    # Where the caller's group_choose_new decided (nowhere, without one).
+    group_place_new "$id"
 
     # The Navigator's selection and view pane are left where they were. The
     # caller is usually a skill inside the session the person is watching in

@@ -194,6 +194,8 @@ main_loop() {
     # and rebuilds in the background, never on the input thread.
     build_session_list notabs
     _serialize_session_state >"$(_session_cache_file)" 2>/dev/null || true
+    nav_list_view_restore
+    nav_apply_view
 
     # A respawned list loop starts with NAV_IN_VIEW empty even when the
     # person is still typing in the view pane; pick that up (#141).
@@ -249,6 +251,7 @@ main_loop() {
         [[ $read_rc -eq 2 ]] && exit 0
         if [[ $read_rc -eq 0 ]]; then
             NAV_SEARCH_MSG=""
+            NAV_FOOT_MSG=""
             # A key reached the list, so the person has left the view pane.
             if [[ -n "$NAV_IN_VIEW" ]]; then
                 _leave_view
@@ -281,9 +284,22 @@ main_loop() {
             # a key that acts on the row must not act on that one.
             if nav_tab_empty "$selected_index"; then
                 case "$key" in
-                    / | : | f | t | '?') ;;
+                    / | : | f | t | v | '?') ;;
                     *) continue ;;
                 esac
+            fi
+            # v arranges the list by group or by project (nav-groups.sh).
+            if [[ "$key" == v ]]; then
+                nav_view_toggle "$selected_index"
+                selected_index=$NAV_NEW_INDEX
+                continue
+            fi
+            # A group's heading without a conductor is not a session: the
+            # keys that act on one say so there.
+            if _row_is_group "${SESSION_IDS[$selected_index]:-}" &&
+                handle_group_key "$key" "${SESSION_IDS[$selected_index]}" "$selected_index"; then
+                selected_index=$NAV_NEW_INDEX
+                continue
             fi
             # r starts the dormant sessions under the cursor: the session on
             # a session row, the project's on a project row. One meaning on
@@ -376,7 +392,7 @@ main_loop() {
                     fi
                     ;;
                 a)
-                    add_session_inline
+                    add_session_inline "$selected_index"
                     _return_from_subflow
                     # The row is already in the arrays (the sub-flow seated
                     # it), so the selection lookup finds the new session and
@@ -454,6 +470,7 @@ main_loop() {
             # trap missed is caught here within a refresh.
             _nav_term_size_stale
             _load_session_state || build_session_list notabs
+            nav_apply_view
             _spawn_background_rebuild
             _quick_cmd_refresh_status
 
@@ -462,12 +479,18 @@ main_loop() {
             # the highlight and the id D/Enter act on disagree.
             local synced
             synced=$(get_nav_selected)
+            # A heading or project row whose id changed with its group.
+            if [[ -n "$synced" ]] && ! _session_listed "$synced" && nav_row_alias "$synced"; then
+                synced="$NAV_ALIAS"
+                set_nav_selected "$synced"
+                signal_view_update_async
+            fi
             if [[ -n "$synced" && "${SESSION_IDS[$selected_index]:-}" != "$synced" ]]; then
                 if _session_listed "$synced"; then
                     selected_index=$(get_selection_index)
-                elif _row_is_project "$synced"; then
+                elif _row_is_project "$synced" || _row_is_group "$synced"; then
                     # A project row that is no longer listed was removed
-                    # (`tower project rm` from a shell). No rebuild will bring
+                    # (`tower project rm` from a shell), or its group was. No rebuild will bring
                     # it back, so make the file say what the screen shows.
                     if [[ -n "${SESSION_IDS[$selected_index]:-}" ]]; then
                         set_nav_selected "${SESSION_IDS[$selected_index]}"

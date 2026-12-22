@@ -406,8 +406,8 @@ _stub_build() {
 
 @test "resync: an unlisted dir: selection is written back to the cursor row, not rebuilt forever" {
     local src="$PROJECT_ROOT/tmux-plugin/lib/nav/nav-loop.sh"
-    grep -q 'elif _row_is_project "\$synced"; then' "$src"
-    grep -A6 'elif _row_is_project "\$synced"; then' "$src" | grep -q 'set_nav_selected "\${SESSION_IDS\[\$selected_index\]}"'
+    grep -q 'elif _row_is_project "\$synced" || _row_is_group "\$synced"; then' "$src"
+    grep -A6 'elif _row_is_project "\$synced" ||' "$src" | grep -q 'set_nav_selected "\${SESSION_IDS\[\$selected_index\]}"'
 }
 
 @test "keys: D on a header refuses when only dead sessions (registry) remain, matching project rm" {

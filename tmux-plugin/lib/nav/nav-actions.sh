@@ -89,7 +89,7 @@ _add_default_dir() {
     selected=$(get_nav_selected)
     if _row_is_project "$selected"; then
         dir=$(_row_project_dir "$selected")
-    elif [[ -n "$selected" ]]; then
+    elif [[ -n "$selected" ]] && ! _row_is_group "$selected"; then
         # The session's own dir: a worktree row offers the worktree (#154).
         dir=$(_session_cwd "$selected" 2>/dev/null) || dir=""
     fi
@@ -100,11 +100,13 @@ _add_default_dir() {
 }
 
 # Unified add/new flow (session-add.sh). Runs interactively in this pane;
-# fzf draws on the tty, the chosen tower_<id> comes back on stdout.
+# fzf draws on the tty, the chosen tower_<id> comes back on stdout. $1 is the
+# cursor's row: in the group view the session joins that row's group.
 add_session_inline() {
     clear
     local new_id
-    new_id=$(TOWER_ADD_DEFAULT_DIR="$(_add_default_dir)" "$SCRIPT_DIR/session-add.sh" --print-id 2>>"$(_subflow_tty)") || {
+    _row_group_args "${1:-0}"
+    new_id=$(TOWER_ADD_DEFAULT_DIR="$(_add_default_dir)" "$SCRIPT_DIR/session-add.sh" --print-id ${NAV_GROUP_ARGS[@]+"${NAV_GROUP_ARGS[@]}"} 2>>"$(_subflow_tty)") || {
         return 0  # cancelled or failed; messages already shown
     }
     if [[ -n "$new_id" ]]; then
@@ -155,6 +157,7 @@ _project_dir_usable() {
 # or for Claude, which runs the prompt on its own — and the selection stays
 # on the project row, so another instruction can follow at once. Without
 # it the person is about to type into the session, so it is selected.
+# NAV_GROUP_ARGS (_row_group_args) says which group it joins.
 new_session_in_project() {
     local dir="$1" prompt_tmp="${2:-}" uuid new_id err rc=0
     local -a extra=()
@@ -162,9 +165,11 @@ new_session_in_project() {
         [[ -n "$prompt_tmp" ]] && rm -f "$prompt_tmp"
         return 0
     fi
-    [[ -n "$prompt_tmp" ]] && extra=(--prompt-file "$prompt_tmp")
+    extra=(${NAV_GROUP_ARGS[@]+"${NAV_GROUP_ARGS[@]}"})
+    [[ -n "$prompt_tmp" ]] && extra+=(--prompt-file "$prompt_tmp")
     uuid=$(generate_uuid 2>/dev/null) || { _nav_hint "Could not generate a session id"; return 0; }
     new_id="tower_${uuid}"
+    [[ "${extra[0]:-}" == --group ]] && NAV_PENDING_GROUP["$new_id"]="${extra[1]}"
     _remember_session_row "$new_id" "$dir" || true
     # The highlight goes where the selection will be: the new row without a
     # prompt, the project row (unchanged) with one.
@@ -177,6 +182,7 @@ new_session_in_project() {
     err=$(TOWER_QUIET_ERRORS=1 TOWER_START_DETACH="${prompt_tmp:+1}" \
         "$SCRIPT_DIR/session-add.sh" --fork-dir "$dir" --id "$uuid" --print-id ${extra[@]+"${extra[@]}"} \
         2>&1 >/dev/null </dev/null) || rc=$?
+    unset "NAV_PENDING_GROUP[$new_id]"
     [[ -n "$err" ]] && printf '%s\n' "$err" >&2
     if ((rc != 0)); then
         [[ -n "$prompt_tmp" ]] && rm -f "$prompt_tmp"
@@ -238,14 +244,16 @@ remove_project_row() {
 # Returns 0 when the key was consumed (NAV_NEW_INDEX holds the cursor), 1
 # when the ordinary handler should run.
 handle_project_key() {
-    local key="$1" dir="$2" index="$3"
+    local key="$1" dir="$2" index="$3" group=""
     NAV_NEW_INDEX="$index"
     case "$key" in
         '')
             # The instruction comes first (value/007): Enter opens a prompt,
             # and only what is typed there starts the session.
             _project_dir_usable "$dir" || return 0
-            new_session_prompt "$index" "$dir" || return 0
+            _row_group_args "$index"
+            [[ "${NAV_GROUP_ARGS[0]:-}" == --group ]] && group="${TOWER_GROUP_NAME[${NAV_GROUP_ARGS[1]}]:-}"
+            new_session_prompt "$index" "$dir" "$group" || return 0
             new_session_in_project "$dir" "$NAV_NEWP_FILE"
             _return_from_subflow
             _settle_after_change "$(get_selection_index)" >/dev/null
@@ -320,6 +328,9 @@ copy_selected() {
         set_nav_selected "$new_id"
         signal_view_update
         _remember_session_row "$new_id" "" || true
+        if group_led_set "$selected"; then
+            NAV_FOOT_MSG="Copied into the same group — the conductor stays the same"
+        fi
     fi
     return 0
 }
@@ -342,13 +353,18 @@ get_caller_cwd() {
 confirm_delete_selected() {
     local selected="$1"
     local name="${selected#tower_}"
-    local term_height
+    local term_height leads=0
     term_height=$(_term_lines)
+    groups_load
+    if group_led_set "$selected"; then leads=1; fi
 
     # Move cursor to bottom of list area and show confirmation UI
-    tput cup "$((term_height - 5))" 0 2>/dev/null || true
+    tput cup "$((term_height - 5 - leads))" 0 2>/dev/null || true
     echo -e "${NAV_C_HEADER}┌─ Delete Session ────────┐${NAV_C_NORMAL}"
     echo -e "│ Session: ${NAV_C_ACCENT}${name}${NAV_C_NORMAL}"
+    if ((leads)); then
+        printf '│ Conductor of %s (the group stays)\n' "${TOWER_GROUP_NAME[$GROUP_LED]}"
+    fi
     printf "│ Confirm? [y/n]: "
 
     local confirm=""

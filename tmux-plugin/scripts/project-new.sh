@@ -4,6 +4,8 @@
 #
 #   tower project new <name> [--in <parent>] [--prompt <text> | --prompt-file <path|->]
 #
+# --group <group> [--conductor] and --no-group work as for `tower open`.
+#
 # The parent defaults to ~/working (TOWER_PROJECTS_DIR overrides). Nothing is
 # created when the target already exists or the name is unsafe; when
 # `git init` fails the directory is left for inspection and no session is
@@ -23,6 +25,7 @@ set +e
 usage() {
     cat >&2 <<'EOF'
 Usage: tower project new <name> [--in <parent>] [--prompt <text> | --prompt-file <path|->]
+                               [--group <group> [--conductor] | --no-group]
 EOF
 }
 
@@ -30,6 +33,7 @@ NAME=""
 PARENT="${TOWER_PROJECTS_DIR:-$HOME/working}"
 PROMPT=""
 PROMPT_FILE=""
+GROUP="" NO_GROUP=0 CONDUCTOR=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --in)
@@ -40,6 +44,16 @@ while [[ $# -gt 0 ]]; do
             PARENT="$2"
             shift
             ;;
+        --group)
+            if [[ -z "${2:-}" ]]; then
+                handle_error "--group needs a group name or id"
+                exit 2
+            fi
+            GROUP="$2"
+            shift
+            ;;
+        --no-group) NO_GROUP=1 ;;
+        --conductor) CONDUCTOR=1 ;;
         --prompt)
             if [[ -z "${2:-}" ]]; then
                 handle_error "--prompt needs text"
@@ -91,6 +105,14 @@ if [[ -n "$PROMPT" && -n "$PROMPT_FILE" ]]; then
     handle_error "--prompt and --prompt-file cannot be combined"
     exit 2
 fi
+if [[ -n "$GROUP" ]] && ((NO_GROUP)); then
+    handle_error "--group and --no-group cannot be combined"
+    exit 2
+fi
+if ((CONDUCTOR)) && [[ -z "$GROUP" ]]; then
+    handle_error "--conductor needs --group"
+    exit 2
+fi
 
 PARENT="${PARENT/#\~/$HOME}"
 if [[ ! -d "$PARENT" ]]; then
@@ -102,6 +124,8 @@ if [[ -e "$TARGET" ]]; then
     handle_error "Already exists: $TARGET"
     exit 1
 fi
+
+group_choose_new "$GROUP" "$NO_GROUP" "$CONDUCTOR" || exit 1
 
 # Everything is validated; now take the prompt (stdin may be involved).
 PROMPT_TMP=$(prompt_to_file "$PROMPT" "$PROMPT_FILE") || exit 1

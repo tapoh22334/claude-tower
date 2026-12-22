@@ -79,7 +79,7 @@ nav_row_tab_for() {
 # except on a parked tab, where row keys are ignored instead. Pure bash,
 # no forks: it runs on every frame and key.
 _nav_tab_visibility() {
-    local keep="${1:--1}" tab i id t proj=-1
+    local keep="${1:--1}" tab i id t proj=-1 head=-1
     tab=${NAV_TABS[$NAV_TAB_INDEX]}
     NAV_VISIBLE=()
     NAV_TAB_COUNT=([all]=0 [ask]=0 [reply]=0 [done]=0)
@@ -87,12 +87,30 @@ _nav_tab_visibility() {
     ((NAV_TAB_PARKED)) && keep=-1
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
         id="${SESSION_IDS[$i]}"
-        ((BROKEN_START >= 0 && i == BROKEN_START)) && proj=-1
+        if ((BROKEN_START >= 0 && i == BROKEN_START)); then
+            proj=-1
+            head=-1
+        fi
+        # A group's heading (#239) shows with any row under it. One with a
+        # conductor is that session's row, and is counted as such below.
+        if [[ -n "${NAV_ROW_HEAD[$i]:-}" ]]; then
+            proj=-1
+            head=$i
+            if _row_is_group "$id"; then
+                if [[ "$tab" == all || $i -eq $keep ]]; then NAV_VISIBLE[i]=1; else NAV_VISIBLE[i]=0; fi
+                continue
+            fi
+        fi
         if _row_is_project "$id"; then
             proj=$i
             # The cursor's row is kept on any kind of row: a project row
             # the cursor rests on stays drawn after its last match leaves.
-            if [[ "$tab" == all || $i -eq $keep ]]; then NAV_VISIBLE[i]=1; else NAV_VISIBLE[i]=0; fi
+            if [[ "$tab" == all || $i -eq $keep ]]; then
+                NAV_VISIBLE[i]=1
+                ((head >= 0)) && NAV_VISIBLE[head]=1
+            else
+                NAV_VISIBLE[i]=0
+            fi
             continue
         fi
         t="${SESSION_TAB[$id]:-}"
@@ -101,6 +119,7 @@ _nav_tab_visibility() {
         if [[ "$tab" == all || "$t" == "$tab" || $i -eq $keep ]]; then
             NAV_VISIBLE[i]=1
             ((proj >= 0)) && NAV_VISIBLE[proj]=1
+            ((head >= 0)) && NAV_VISIBLE[head]=1
         else
             NAV_VISIBLE[i]=0
         fi
@@ -139,15 +158,16 @@ _nav_tab_step() {
     return 0
 }
 
-# First (or with $1 = last, last) visible row, preferring a session row over
-# a project row; -1 when none. Into NAV_TAB_PICK.
+# First (or with $1 = last, last) visible row, preferring a session the tab
+# is about over the rows shown above it; -1 when none. Into NAV_TAB_PICK.
 _nav_tab_pick() {
     local which="${1:-first}" n=${#SESSION_IDS[@]} i k
     NAV_TAB_PICK=-1
     for ((k = 0; k < n; k++)); do
         if [[ "$which" == last ]]; then i=$((n - 1 - k)); else i=$k; fi
         ((NAV_VISIBLE[i])) || continue
-        if _row_is_project "${SESSION_IDS[$i]}" && [[ "$(nav_tab)" != all ]]; then
+        if ((NAV_TAB_INDEX > 0)) &&
+            [[ "${SESSION_TAB[${SESSION_IDS[$i]}]:-}" != "${NAV_TABS[$NAV_TAB_INDEX]}" ]]; then
             continue
         fi
         NAV_TAB_PICK=$i
@@ -233,4 +253,5 @@ _nav_tab_bar() {
         fi
     done
     NAV_TAB_BAR="$out"
+    NAV_TAB_BAR_W=$used
 }

@@ -471,6 +471,10 @@ nav_detach_view() {
     session_tmux detach-client -t "$view_tty" 2>/dev/null || true
 }
 
+# Rows of the list that are not sessions: a project (dir:<path>, or
+# dir@<gid>:<path> in the group view) and a group's heading (grp:<gid>).
+nav_id_is_session() { [[ "$1" != dir:* && "$1" != dir@* && "$1" != grp:* ]]; }
+
 # After the cursor has rested: make sure the view's client, if it is attached,
 # is on the selected session. The view attaches by itself once the cursor
 # rests, but a burst that starts while that attach is still connecting finds
@@ -480,7 +484,7 @@ nav_detach_view() {
 nav_settle_view() {
     local selected view_tty line tty sess
     selected=$(get_nav_selected)
-    [[ -n "$selected" && "$selected" != dir:* ]] || return 0
+    [[ -n "$selected" ]] && nav_id_is_session "$selected" || return 0
     view_tty=$(nav_tmux display-message -t "$TOWER_NAV_SESSION:0.1" -p '#{pane_tty}' 2>/dev/null)
     [[ -n "$view_tty" ]] || return 0
     while IFS=' ' read -r tty sess; do
@@ -544,12 +548,12 @@ nav_redirect_view() {
         return 0
     fi
 
-    # A project row (dir:<path>) is never a session. Decide by the id's
+    # A project row or a group's heading is never a session. Decide by the id's
     # shape, not by has-session: tmux resolves "dir:" as session "dir" by
     # prefix, so a session named dir* would have been switched to.
     # A done session shows its summary card, drawn by the view's own poll
     # once the client is detached.
-    if [[ "$selected" != dir:* ]] && ! view_shows_done_card "$selected" &&
+    if nav_id_is_session "$selected" && ! view_shows_done_card "$selected" &&
         session_tmux has-session -t "$selected" 2>/dev/null; then
         session_tmux switch-client -c "$view_tty" -t "$selected" 2>/dev/null || true
     else
@@ -1379,6 +1383,7 @@ delete_metadata() {
     local session_id="$1"
     local metadata_file="${TOWER_METADATA_DIR}/${session_id}.meta"
 
+    group_forget_session "$session_id" || true
     if [[ -f "$metadata_file" ]]; then
         rm -f "$metadata_file"
     fi
@@ -2309,7 +2314,8 @@ restore_session() {
         return 1
     fi
 
-    start_claude_session "$session_id" "$cwd" "resume"
+    start_claude_session "$session_id" "$cwd" "resume" || return 1
+    group_conductor_back "$session_id"
 }
 
 # Copy a session (value/003-nav-keys): a new Tower session in the source's
@@ -2345,6 +2351,7 @@ copy_session() {
     start_claude_session "tower_${uuid}" "$cwd" "copy" "" "$src_claude" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$cwd"
     mark_session_new "tower_${uuid}"
+    group_inherit "$src" "tower_${uuid}" || true
     printf '%s\n' "tower_${uuid}"
 }
 
@@ -2490,4 +2497,8 @@ source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
 source "${BASH_SOURCE[0]%/*}/session-attention.sh"
 # shellcheck source=trust-dialog.sh
 source "${BASH_SOURCE[0]%/*}/trust-dialog.sh"
+# shellcheck source=groups.sh
+source "${BASH_SOURCE[0]%/*}/groups.sh"
+# shellcheck source=group-notices.sh
+source "${BASH_SOURCE[0]%/*}/group-notices.sh"
 TOWER_TRUST_WATCH="$(cd "${BASH_SOURCE[0]%/*}/../scripts" && pwd)/trust-watch.sh"

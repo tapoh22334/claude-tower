@@ -16,6 +16,9 @@ Environment=PATH=%h/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/us
 ExecStart=%h/.local/bin/uv run --frozen --no-dev tower_mcp.py
 Restart=on-failure
 RestartSec=5
+# A restart must not take along what a tool call left running on purpose: a
+# notice on its way to a conductor (#239), a `tower ask` still answering.
+KillMode=process
 
 [Install]
 WantedBy=default.target

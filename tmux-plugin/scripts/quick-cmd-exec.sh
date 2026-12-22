@@ -42,7 +42,9 @@ IFS=$'\t' read -r row_id row_label row_dir <"$dir/row" || true
 cwd="$HOME"
 [[ -n "${row_dir:-}" && -d "$row_dir" ]] && cwd="$row_dir"
 
-if [[ "${row_id:-}" == dir:* ]]; then
+if [[ "${row_id:-}" == grp:* ]]; then
+    row_desc="Heading of a group of sessions: ${row_label:-}. Group id: ${row_id#grp:} (see ${TOWER_SH} group list)"
+elif [[ "${row_id:-}" == dir:* || "${row_id:-}" == dir@* ]]; then
     row_desc="Project row. Directory: ${row_dir:-unknown}"
 elif [[ -n "${row_id:-}" ]]; then
     row_desc="Session row. Tower session id: ${row_id}. Shown as: ${row_label:-}. Directory: ${row_dir:-unknown}"

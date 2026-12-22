@@ -81,6 +81,7 @@ highlighted session (resuming it first if it is dormant), `Escape` comes back.
 | `c` | Copy: a new session that continues this conversation (`claude --resume --fork-session`); the original is untouched |
 | `D` | Unregister (the directory is left alone) |
 | `Tab` / `Shift-Tab` | Filter the list: All / Ask / Reply / Done (below) |
+| `v` | Switch the order: by project, or by group (below) |
 | `t` | Tile view |
 | `:` | Command line: an instruction for Claude, run in the background (below); `:q` quits |
 | `?` | Help |
@@ -190,6 +191,9 @@ tower list --long              # id, state, name, title, dir, transcript (tab-se
 tower list --state dormant     # just the ids in that state, one per line
 tower restore <id> <id> ...    # restore several; one failing does not stop the rest
 
+tower group new "Payments" --conductor <id>   # put sessions in a group (below)
+tower open ~/working/foo --group Payments      # new session in that group
+
 tower ask start ~/working/foo "where is the config read?"   # prints a run id at once
 tower ask show <id> --wait 120 # state (running/ok/timeout/failed), the answer, the session id
 tower ask list                 # past questions, newest first
@@ -227,6 +231,53 @@ The header is a row: `j`/`k` stop on it, the right pane shows the project
 (directory, branch, session count), `Enter` starts a session there,
 and `D` drops an empty project from the list (`tower project rm <dir>` does
 the same from a shell). The directory itself is never touched.
+
+### Groups
+
+A group is a set of sessions working towards one result. It is separate from
+projects: one group may span several, and one project may hold sessions of
+several groups. A session is in one group at most, or in none. A group may have
+one **conductor**, the session that hands out the work of the group.
+
+```bash
+tower group new "Payments" --conductor <id>   # prints the group's id
+tower group join "Payments" --session <id>    # leave --session <id> takes it out
+tower group conductor "Payments" --session <id>   # an id or a name; or --clear
+tower group list                              # name, id, conductor, sessions (--json)
+tower group rename "Payments" "Billing"
+tower group rm "Billing" --force              # the sessions stay, in no group
+tower list --group "Payments"                 # the ids in it
+```
+
+A new session joins a group when you name one (`--group` on `open`, `add` and
+`project new`), when you start it from a row of that group in the Navigator, or
+when the group's conductor starts it (`--no-group` keeps it out).
+
+`v` in the Navigator orders the list by group: each group, its projects, their
+sessions, and last the sessions in no group. The conductor is on the group's
+heading behind `⚑`, so `Enter` there opens it. `by group` at the end of the tab
+line says which order you are looking at; Tower remembers it.
+
+```
+Checkout v1.1  ⚑ ⠋ release lead
+  checkout
+    ⠋ fix the portrait controls
+    ✔ store texts
+  website
+      swap the product page
+
+No group
+  dotfiles
+    ○ hook cleanup
+```
+
+When a session of the group is marked done (`tower done`), Tower types one line
+into its conductor: the session, the group, the report's URL when the summary
+holds one, and the command that prints the summary. While the conductor cannot
+take it — it is dormant, marked done, has a prompt on its screen or a half-typed
+line — the notice is kept, the heading shows `[1 notice]`, and it is delivered
+later. Tower only keeps who is in which group and who conducts it. What a
+conductor does with that is up to the session.
 
 `tower` lives at `tmux-plugin/scripts/tower.sh` (`make install` links it onto PATH). Removing a session only drops
 Tower's registry entry — the transcript survives, so `a` can re-add it.

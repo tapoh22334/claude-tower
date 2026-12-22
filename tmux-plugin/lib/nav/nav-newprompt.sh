@@ -21,7 +21,9 @@ NAV_NEWP_FILE=""   # after Enter: the file holding the prompt, "" for none
 _newp_footer() {
     NAV_NEWP_FOOTER=""
     [[ $NAV_NEWP_PROMPT -eq 1 ]] || return 1
-    _quick_cmd_tail "$NAV_NEWP_INPUT" 36
+    local room=36
+    if [[ "$NAV_NEWP_NAME" == *" → "* ]]; then room=20; fi
+    _quick_cmd_tail "$NAV_NEWP_INPUT" "$room"
     NAV_NEWP_FOOTER="${NAV_NEWP_NAME}❯ ${QUICK_CMD_TAIL}▏  ↵:start esc:cancel"
     return 0
 }
@@ -36,7 +38,8 @@ _newp_write() {
     echo "$tmp"
 }
 
-# The prompt sub-loop. $1 = selected index, $2 = project dir. Returns 0
+# The prompt sub-loop. $1 = selected index, $2 = project dir, $3 = the group
+# the session will join, by name ("" for none). Returns 0
 # when a session is to be started, with NAV_NEWP_FILE set to the prompt's
 # file ("" for none); 1 when cancelled. The cursor does not move here.
 new_session_prompt() {
@@ -47,6 +50,10 @@ new_session_prompt() {
     NAV_NEWP_NAME="${NAV_NEWP_NAME##*/}"
     _quick_cmd_tail "$NAV_NEWP_NAME" 16
     NAV_NEWP_NAME="$QUICK_CMD_TAIL"
+    if [[ -n "${3:-}" ]]; then
+        _truncate_display_set "$3" 14
+        NAV_NEWP_NAME+=" → $TRUNCATED"
+    fi
     NAV_NEWP_PROMPT=1
     while true; do
         rc=0

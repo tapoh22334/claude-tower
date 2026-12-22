@@ -98,6 +98,15 @@ _publish_rebuild() {
 # composes later lines up with the cached ones); each row line is
 # idx-agnostic.
 _serialize_session_state() {
+    # The group view is laid out anew by whoever loads this (nav-groups.sh):
+    # the cache keeps the order of record.
+    if ((NAV_LAID_OUT)); then
+        local -a SESSION_IDS=("${CANON_IDS[@]+"${CANON_IDS[@]}"}")
+        local -a SESSION_DISPLAYS=("${CANON_DISPLAYS[@]+"${CANON_DISPLAYS[@]}"}")
+        local -a SESSION_DIRS=("${CANON_DIRS[@]+"${CANON_DIRS[@]}"}")
+        local -a SESSION_HEADERS=("${CANON_HEADERS[@]+"${CANON_HEADERS[@]}"}")
+        local BROKEN_START=$CANON_BROKEN_START
+    fi
     printf 'BROKEN_START %s\n' "$BROKEN_START"
     printf 'BADGE_W %s\n' "$NAV_BADGE_W"
     printf 'TABS_READY %s\n' "$NAV_TABS_READY"
@@ -149,6 +158,7 @@ _load_session_state() {
         esac
     done <"$cache"
 
+    NAV_LAID_OUT=0
     SESSION_IDS=("${ids[@]}")
     SESSION_DISPLAYS=("${disp[@]}")
     SESSION_DIRS=("${dirs[@]}")

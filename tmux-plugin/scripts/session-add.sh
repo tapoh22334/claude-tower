@@ -4,6 +4,8 @@
 # numbered fallback), register it, and start it in tmux.
 # --print-id: print the tower_<uuid> id on stdout on success (for Navigator).
 # --id <uuid>: start under this id (Navigator seats the row before starting).
+# --group <group>: put the session in that group (#239); --no-group in none.
+#   Without either, one added from a conductor's pane joins its group.
 # --prompt-file <path>: with --fork-dir, a file whose text becomes Claude's
 #   first prompt; it is moved to <id>.prompt in the metadata dir.
 
@@ -16,7 +18,7 @@ PRINT_ID=0
 MODE="pick" # pick (default) | fork-dir | new-in-dir | in-dir
 FORK_DIR=""
 TARGET_DIR=""
-SESSION_NAME="" PRESET_UUID="" PROMPT_TMP=""
+SESSION_NAME="" PRESET_UUID="" PROMPT_TMP="" GROUP="" NO_GROUP=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --print-id) PRINT_ID=1 ;;
@@ -27,6 +29,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --id) PRESET_UUID="${2:--}" && shift $(($# > 1)) ;;
         --new-in-dir) MODE="new-in-dir" ;;
+        --no-group) NO_GROUP=1 ;;
+        --group)
+            if [[ -z "${2:-}" ]]; then
+                handle_error "--group needs a group name or id"
+                exit 1
+            fi
+            GROUP="$2"
+            shift
+            ;;
         --prompt-file)
             if [[ -z "${2:-}" || ! -f "$2" ]]; then
                 handle_error "--prompt-file needs an existing file"
@@ -416,6 +427,7 @@ start_session_in_dir() {
     fi
     save_metadata "tower_${uuid}" "$name" "$dir"
     mark_session_new "tower_${uuid}"
+    group_place_new "tower_${uuid}"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${uuid}"
     return 0
 }
@@ -433,6 +445,7 @@ start_new_session() {
     start_claude_session "tower_${uuid}" "$dir" "new" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$dir"
     mark_session_new "tower_${uuid}"
+    group_place_new "tower_${uuid}"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${uuid}"
     return 0
 }
@@ -458,11 +471,13 @@ add_existing_session() {
     # fallback can never be needed. Recording one anyway would only leave a
     # stale copy to be believed later, if that transcript is ever cleaned up.
     save_metadata "tower_${claude_id}"
+    group_place_new "tower_${claude_id}"
     [[ "$PRINT_ID" -eq 1 ]] && echo "tower_${claude_id}"
     return 0
 }
 
 main() {
+    group_choose_new "$GROUP" "$NO_GROUP" 0 || exit 1
     if [[ "$MODE" == "in-dir" ]]; then
         local dir="${TARGET_DIR/#\~/$HOME}"
         [[ -d "$dir" ]] || { handle_error "Directory not found: $TARGET_DIR"; return 1; }

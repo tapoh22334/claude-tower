@@ -42,6 +42,8 @@ source "$SCRIPT_DIR/../lib/nav/nav-tabs.sh"
 source "$SCRIPT_DIR/../lib/nav/nav-build.sh"
 # shellcheck source=../lib/nav/nav-cache.sh
 source "$SCRIPT_DIR/../lib/nav/nav-cache.sh"
+# shellcheck source=../lib/nav/nav-groups.sh
+source "$SCRIPT_DIR/../lib/nav/nav-groups.sh"
 # shellcheck source=../lib/nav/nav-view-signal.sh
 source "$SCRIPT_DIR/../lib/nav/nav-view-signal.sh"
 # shellcheck source=../lib/nav/nav-optimistic.sh

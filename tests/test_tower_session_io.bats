@@ -235,7 +235,7 @@ teardown() {
     session_tmux new-session -d -s "tower_$C" -x 120 -y 30 \
         "bash -c 'read -rn1; echo; echo \"Do you want to proceed? [y/N]\"; sleep 30'"
     run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0.5 "$TOWER" send "$C" "hello"
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 3 ]
     [[ "$stderr" == *"permission"* ]]
 }
 

@@ -131,8 +131,10 @@ _session_cwd() {
 # project does not vanish with its last session. SESSION_HEADERS is kept
 # for the cache format but is always "" now.
 # ----------------------------------------------------------------------------
-_row_is_project() { [[ "${1:-}" == dir:* ]]; }
-_row_project_dir() { printf '%s' "${1#dir:}"; }
+# In the group view (nav-groups.sh) a project can have a row per group, so
+# its id names the group too: dir@<gid>:<path>.
+_row_is_project() { [[ "${1:-}" == dir:* || "${1:-}" == dir@* ]]; }
+_row_project_dir() { printf '%s' "${1#dir*:}"; }
 _project_row_id() { printf 'dir:%s' "$1"; }
 
 # Sessions currently listed under project dir $1 (live rows only).
@@ -141,6 +143,7 @@ _project_member_count() {
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
         [[ "${SESSION_DIRS[$i]}" == "$d" ]] || continue
         _row_is_project "${SESSION_IDS[$i]}" && continue
+        _row_is_group "${SESSION_IDS[$i]}" && continue
         n=$((n + 1))
     done
     echo "$n"
@@ -179,6 +182,7 @@ _group_sorts_before() {
 build_session_list() {
     local with_tabs=1
     [[ "${1:-}" == notabs ]] && with_tabs=0
+    NAV_LAID_OUT=0
     SESSION_IDS=()
     SESSION_DISPLAYS=()
     SESSION_DIRS=()

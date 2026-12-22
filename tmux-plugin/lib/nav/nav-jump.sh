@@ -34,7 +34,8 @@ _jump_assign_labels() {
         if [[ $BROKEN_START -ge 0 && $i -ge $BROKEN_START ]]; then
             continue
         fi
-        if _row_is_project "$id"; then
+        # In the group view a heading is a block of its own (#239).
+        if _row_is_project "$id" || [[ -n "${NAV_ROW_HEAD[$i]:-}" ]]; then
             project=""
             s=0
             if ((p < 26)); then
@@ -86,7 +87,8 @@ NAV_JUMP_FIT=""
 _jump_fit() {
     local line="$1" budget="$2" s out="" chunk esc rest w used=0
     _strip_ansi_into "$line"
-    if (($(str_display_width "$NAV_STRIPPED") <= budget)); then
+    _str_display_width_set "$NAV_STRIPPED"
+    if ((STR_DISPLAY_W <= budget)); then
         NAV_JUMP_FIT="$line"
         return 0
     fi
@@ -107,9 +109,11 @@ _jump_fit() {
         chunk="${s%%$'\033['*}"
         s="${s:${#chunk}}"
         ((used >= budget)) && continue
-        w=$(str_display_width "$chunk")
+        _str_display_width_set "$chunk"
+        w=$STR_DISPLAY_W
         if ((used + w > budget)); then
-            chunk=$(truncate_display "$chunk" $((budget - used)))
+            _truncate_display_set "$chunk" $((budget - used))
+            chunk="$TRUNCATED"
             w=$((budget - used))
         fi
         out+="$chunk"

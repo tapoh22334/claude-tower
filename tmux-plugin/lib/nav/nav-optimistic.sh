@@ -19,11 +19,18 @@
 # only thing that changed. The background rebuild then confirms it, so a
 # failed operation corrects itself within a tick rather than being asserted
 # forever.
+#
+# Every edit here works on the order of record, by project. While the group
+# view is laid out it runs through _on_canon (nav-groups.sh).
 # ----------------------------------------------------------------------------
 
 # Drop the row for $1 from the in-memory list, keeping the parallel arrays and
 # BROKEN_START consistent. No-op if the id isn't present.
 _forget_session_row() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _forget_session_row "$@"
+        return
+    fi
     local target="$1"
     local -a ids=() disp=() dirs=() heads=()
     local i broken=-1 removed_at=-1
@@ -71,6 +78,10 @@ _forget_session_row() {
 # the id isn't present.
 MARKED_ROW_BEFORE=""
 _mark_session_deleting() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _mark_session_deleting "$@"
+        return
+    fi
     local target="$1"
     local i
     MARKED_ROW_BEFORE=""
@@ -103,6 +114,10 @@ _mark_session_deleting() {
 #
 # Returns 1 if the id is already present, so a caller cannot double-add.
 _remember_session_row() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _remember_session_row "$@"
+        return
+    fi
     local id="$1" dir="${2:-}"
     local i
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
@@ -211,6 +226,10 @@ _forget_project_row() {
 # this is the same honest state a brand-new session gets. Returns 1 if the id
 # isn't present.
 _mark_session_starting() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _mark_session_starting "$@"
+        return
+    fi
     local target="$1"
     local i
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
@@ -233,6 +252,10 @@ _mark_session_starting() {
 # happening. _mark_session_starting replaces it once the session runs.
 # Returns 1 if the id isn't present.
 _mark_session_creating() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _mark_session_creating "$@"
+        return
+    fi
     local target="$1"
     local i
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
@@ -251,6 +274,10 @@ _mark_session_creating() {
 # Put back the display text _mark_session_deleting replaced, for when the
 # delete fails and the session is still there.
 _restore_session_row() {
+    if ((NAV_LAID_OUT)); then
+        _on_canon _restore_session_row "$@"
+        return
+    fi
     local target="$1" before="$2"
     local i
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
