@@ -54,6 +54,7 @@ case "$1" in
     else cat {tmp_path}/list.json; fi ;;
   capture) echo "screen of $2" ;;
   restore) shift; printf '%s\n' "$@" > {tmp_path}/restored.txt ;;
+  project) cat {tmp_path}/projects.json 2>/dev/null || echo '[]' ;;
   delete)
     if [[ "$2" == tower_ccc ]]; then echo "Session does not exist: ccc" >&2; exit 1; fi
     printf '%s\n' "$2" >> {tmp_path}/deleted.txt ;;
@@ -845,3 +846,109 @@ def test_ask_project_refuses_an_empty_question(fake_tower, tmp_path):
 def test_ask_tools_are_registered():
     names = {fn.__name__ for fn in tower_mcp.TOOLS}
     assert {"ask_project", "wait_for_ask"} <= names
+
+
+# --- list_projects (010-mcp-list-projects, #235) ---------------------------
+
+
+def _projects_fixture(fake_tower, tmp_path, monkeypatch):
+    """~/working/{payments,sound}, a registered project outside it, and sessions in two of them."""
+    home = tmp_path / "home"
+    working = home / "working"
+    for name in ("payments", "sound"):
+        (working / name).mkdir(parents=True)
+    infra = tmp_path / "srv" / "monitoring"
+    infra.mkdir(parents=True)
+    monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: home))
+    projects = [
+        {"name": "monitoring", "dir": str(infra), "registered": True, "sessions": ["tower_ccc"]},
+        {"name": "payments", "dir": str(working / "payments"), "registered": True, "sessions": ["tower_aaa", "tower_bbb"]},
+        {"name": "sound", "dir": str(working / "sound"), "registered": False, "sessions": []},
+    ]
+    (fake_tower.dir / "projects.json").write_text(json.dumps(projects))
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[0]["dir"] = str(working / "payments")            # 600 s ago
+    data[1]["dir"] = str(working / "payments-wt")         # 3 days ago, a worktree of payments
+    data[2]["dir"] = str(infra)                           # 5 s ago
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    return SimpleNamespace(working=working, infra=infra)
+
+
+def test_list_projects_returns_fields_in_recent_order(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-005: every listed project with its fields; the latest session activity first,
+    # then projects without sessions by name.
+    f = _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    r = tower_mcp.list_projects()
+    assert [p["name"] for p in r] == ["monitoring", "payments", "sound"]
+    assert r[0] == {"name": "monitoring", "project": "monitoring", "dir": str(f.infra), "registered": True,
+                    "sessions": 1, "last_activity": "just now"}
+    assert r[1]["sessions"] == 2 and r[1]["last_activity"] == "10 min ago"
+    assert r[2] == {"name": "sound", "project": "sound", "dir": str(f.working / "sound"), "registered": False,
+                    "sessions": 0, "last_activity": ""}
+    assert "project list --json" in fake_tower.log.read_text()
+
+
+def test_list_projects_query_filters(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-006: every word in the name or the path, any case, in any order.
+    _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    assert [p["name"] for p in tower_mcp.list_projects("PAY")] == ["payments"]
+    assert [p["name"] for p in tower_mcp.list_projects("monitoring srv")] == ["monitoring"]
+    assert tower_mcp.list_projects("payments srv") == []
+    assert [p["name"] for p in tower_mcp.list_projects("srv")] == ["monitoring"]
+    assert tower_mcp.list_projects("nothing") == []
+
+
+def test_list_projects_project_round_trips_through_start_session(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-007: each "project" value starts a session in that project's dir.
+    _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    for p in tower_mcp.list_projects():
+        assert tower_mcp.start_session(p["project"])["dir"] == p["dir"]
+
+
+def test_list_projects_gives_the_path_when_the_name_is_ambiguous(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-007: two registered projects share a name outside ~/working.
+    f = _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    other = tmp_path / "elsewhere" / "monitoring"
+    other.mkdir(parents=True)
+    projects = json.loads((fake_tower.dir / "projects.json").read_text())
+    projects.append({"name": "monitoring", "dir": str(other), "registered": True})
+    (fake_tower.dir / "projects.json").write_text(json.dumps(projects))
+    got = {p["dir"]: p["project"] for p in tower_mcp.list_projects("monitoring")}
+    assert got == {str(f.infra): str(f.infra), str(other): str(other)}
+
+
+def test_start_session_resolves_a_registered_project_name(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-008: a registered project outside ~/working with no session there starts by name;
+    # two with the same name is an error that names both.
+    f = _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[2]["dir"] = "/w/claude-tower"
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    assert tower_mcp.start_session("monitoring")["dir"] == str(f.infra)
+    other = tmp_path / "elsewhere" / "monitoring"
+    other.mkdir(parents=True)
+    projects = json.loads((fake_tower.dir / "projects.json").read_text())
+    projects.append({"name": "monitoring", "dir": str(other), "registered": True})
+    (fake_tower.dir / "projects.json").write_text(json.dumps(projects))
+    with pytest.raises(ToolError, match="Several projects"):
+        tower_mcp.start_session("monitoring")
+
+
+def test_a_session_folder_of_the_same_name_does_not_shadow_a_listed_project(fake_tower, tmp_path, monkeypatch):
+    # REQ-010-008: a session in some other folder named "monitoring" leaves the listed project unique.
+    f = _projects_fixture(fake_tower, tmp_path, monkeypatch)
+    stray = tmp_path / "repo" / "monitoring"
+    stray.mkdir(parents=True)
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[2]["dir"] = str(stray)
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    assert tower_mcp.start_session("monitoring")["dir"] == str(f.infra)
+    assert tower_mcp.list_projects("monitoring")[0]["project"] == "monitoring"
+
+
+def test_list_projects_is_documented():
+    # REQ-010-009: the connector's instructions and the tower skill say how to use it.
+    assert "list_projects" in tower_mcp.INSTRUCTIONS
+    assert tower_mcp.list_projects in tower_mcp.TOOLS
+    skill = (Path(tower_mcp.__file__).resolve().parent.parent / "skills" / "tower" / "SKILL.md").read_text()
+    assert "list_projects" in skill and "$TOWER project list" in skill

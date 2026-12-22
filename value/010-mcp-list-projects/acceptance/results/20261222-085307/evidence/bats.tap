@@ -1,0 +1,32 @@
+1..5
+ok 1 登録したプロジェクトが登録の順に、続けて ~/working の直下が名前の順に、重複なく 1 行に 1 つ出力される
+ok 2 存在しない登録・隠しディレクトリ・worktree は出力されず、worktree はリポジトリ本体で出力される
+ok 3 --json は name・dir・registered・sessions を持つ配列を出力する
+ok 4 セッションは Navigator と同じく本体のプロジェクトに数えられ、登録した親のディレクトリには数えられない
+ok 5 help に project list の行があり、知らない引数は exit 2 で断られる
+
+The following warnings were encountered during tests:
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 37)
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 46)
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 53)
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 59)
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 72)
+BW02: Using flags on `run` requires at least BATS_VERSION=1.5.0. Use `bats_require_minimum_version 1.5.0` to fix this message.
+      (from function `bats_warn_minimum_guaranteed_version' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/warnings.bash, line 32,
+       from function `run' in file /home/linuxbrew/.linuxbrew/Cellar/bats-core/1.13.0/lib/bats-core/test_functions.bash, line 348,
+       in test file tests/test_acceptance_010.bats, line 81)

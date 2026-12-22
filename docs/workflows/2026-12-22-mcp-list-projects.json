@@ -1,0 +1,200 @@
+{
+  "id": "2026-12-22-mcp-list-projects",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/235",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "feature",
+    "traits": {
+      "heavy": true,
+      "ui": false,
+      "presented": false,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": false,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼:Tower の MCP 連携ツールに、セッションを立ち上げられるプロジェクト(~/working の下のディレクトリなど)の一覧を取得する機能を追加する。今はセッションの一覧しか取れず、音声の会話から立ち上げ先のプロジェクト名を確かめられない(2026-12-22 本人報告)。観測(origin/main 3c726c0):mcp-server/tower_mcp.py の _project_dir は、パス・~/working/<名前>・既存のセッションのディレクトリの名前を受け取るが、受け取れる名前の一覧を返すツールはない。Navigator の登録(~/.claude-tower/metadata/projects.list、31 件)は lib/common.sh の list_projects が読むが、tower CLI に一覧を出すコマンドはない(tower.sh の project は new・add・rm だけ)。~/working の直下は 78 件で、-wt などの worktree を含む。heavy は true:MCP のツールと CLI のコマンドが 1 つずつ増え、Issue の完了条件が 7 つある。ui は false:画面を変えない(MCP の応答と CLI の出力だけ)。installed は true:~/.tmux/plugins/claude-tower を make update で更新し、MCP サーバーを再起動しないと利用者に届かない。autonomous は true(full-auto)。レビューは CLAUDE.md が名指しする tower-reviewer を使う。"
+  },
+  "inputs": [],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "症状の語で既存の Issue を探した(#135・#161 は別件)。manifest で #235 を作り、Project に載せた。worktree(~/working/claude-tower-list-projects、枝 feat/mcp-list-projects)を origin/main から作った"
+    },
+    {
+      "part": "vf-orient",
+      "why": "音声で start_session の立ち上げ先を確かめられない問題について、作らない案(find_sessions のディレクトリで代える・ask_project で ls させる)と比べ、価値仮説と外れ判定を value/010-mcp-list-projects/orient.md に書く"
+    },
+    {
+      "part": "vf-requirements",
+      "why": "一覧に入れる範囲(登録・~/working の直下・worktree を除く)、返す欄、query、start_session との往復、CLI の出力を EARS で requirements.md に書く"
+    },
+    {
+      "part": "vf-userflows",
+      "why": "音声で「どのプロジェクトがある?」「〇〇で始めて」と言う流れと、名前が曖昧なときの流れを userflows.md に書く"
+    },
+    {
+      "part": "vf-harness",
+      "why": "簡略化した harness.md を書く。heavy:true でも簡略化するのは、関門(bats・mcp-server の pytest・CI の 4 job・tower-reviewer)が既存のもので足り、新しい欠陥の種類がないためである。構築層への要求(CLI に判断を置く・projects.list は list_projects で読む・受入のテストの置き場)だけを決める"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "why": "要求ごとに受入シナリオを value/010-mcp-list-projects/acceptance/010-mcp-list-projects.feature に書き、CLI は tests/test_acceptance_010.bats、MCP は mcp-server/tests/test_tower_mcp.py の関数に対応させる。シナリオを実行する value/010-mcp-list-projects/acceptance/run.sh もこの段で作る。base で RED を確かめる"
+    },
+    {
+      "part": "vf-construct",
+      "why": "tmux-plugin/scripts/project-list.sh と tower.sh の分岐・help、tower_mcp.py の list_projects と _project_dir の登録名の解決、INSTRUCTIONS、skills/tower/SKILL.md を書き、受入のテストを GREEN にする"
+    },
+    {
+      "part": "code-review",
+      "why": "PR の前に、tmux-plugin/ の差分を tower-reviewer で、mcp-server/ の差分(_project_dir の解決・名前が重なるときの扱い)を code-practice-reviewer で見る。共有の状態ファイル(projects.list)の読み方と、start_session の解決が一覧と食い違わないかを確かめる"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "why": "value/010-mcp-list-projects/acceptance/run.sh で全シナリオを実行し、results.json と証拠を残す。make test と mcp-server の pytest も実行する。受入で外れて vf-construct に戻ったときは、直した差分に code-review をもう一度通す"
+    },
+    {
+      "part": "ship",
+      "why": "PR を作り、gh-ci-wait で CI の完了を確かめてからマージする。e2e と integration は make test に入らないため、手元でも実行する。PR の本文は ja-review を通して stamp する。Issue #235 は PR の Closes で閉じる(full-auto の規則)。完了条件 7 はマージのあとの deploy で確かめるため、deploy の段で結果を Issue にコメントし、確かめられなければ Issue を開き直す"
+    },
+    {
+      "part": "deploy",
+      "why": "マージのあと make -C ~/.tmux/plugins/claude-tower update で plugin を更新し、MCP サーバー(tower-mcp.service)を再起動する。127.0.0.1 の MCP サーバーは GitHub OAuth で守られ、トークンなしの tools/list は 401 になるため使わない。確かめ方は、(1) 導入した plugin で tower project list が動くこと、(2) 再起動後の MCP サーバーのコードに list_projects があり、サービスが active であること、(3) 新しい claude -p から claude.ai の tower コネクターの list_projects を呼べること、の順とする。(3) が環境の都合で確かめられないときは、その旨を完了の報告と Issue のコメントに書く。skills/tower/SKILL.md は共有のチェックアウト(~/working/claude-tower)が main で変更がないときに限り git pull --ff-only で更新する。条件を満たさないときは pull せず、完了の報告に「SKILL.md は次の pull まで古い」と書く"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・作業データ・worktree を片付け、Tower でこのセッションを完了にする"
+    }
+  ],
+  "skipped": [
+    {
+      "part": "vf-articulate",
+      "reason": "利用者に見える面は MCP のツール 1 つの応答の欄(名前・project・dir・登録の有無・セッションの数・最後の活動)だけで、中核と補助の区別が要求の段で決まる。分節で決める投資の濃淡がない"
+    },
+    {
+      "part": "vf-trace",
+      "reason": "要求は 10 件以下で、受入シナリオの名前とテスト関数を 1 対 1 に対応させる(feature の各シナリオに要求の id を付ける)。追跡表は feature と results.json で足りる"
+    },
+    {
+      "part": "vf-retro",
+      "reason": "小さな機能で、振り返りは safe-close の improvement-box と議論のグラフの記録の判定で行う"
+    }
+  ],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 1
+    },
+    {
+      "name": "vf-acceptance-run",
+      "parts": [
+        "vf-acceptance-run"
+      ],
+      "what": "受入で外れたときに vf-construct へ戻り、走らせ直す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "音声の会話から、立ち上げ先のプロジェクト名を確かめたい",
+      "origin": "owner",
+      "source": "依頼文(2026-12-22 本人報告)"
+    },
+    {
+      "text": "~/working の直下の linked worktree(.git がファイル)は一覧に含めない",
+      "origin": "session",
+      "note": "リポジトリ本体と同じプロジェクトで、78 件の多くを占める。start_session には引き続きパスで渡せる",
+      "source": "tickets"
+    },
+    {
+      "text": "Tower の判断は tower CLI に置き、MCP は CLI を呼んで形を変えるだけにする",
+      "origin": "session",
+      "note": "このリポジトリの設計の方針(tower_mcp.py の冒頭の説明)",
+      "source": "tower_mcp.py",
+      "applicability": "list_projects の一覧の範囲(登録と ~/working の走査)は CLI の project-list.sh が決め、MCP はセッションの数を足して並べ替えるだけにするので当てはまる。既存の _project_dir は Python で ~/working を見ており、この前提の例外として残す"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "deploy の確かめ方の 127.0.0.1 の tools/list は OAuth で 401 になり成り立たない",
+            "severity": "note",
+            "resolution": "deploy の why を、CLI・サービスとコード・新しい claude -p からの呼び出しの 3 つの確かめ方に直した"
+          },
+          {
+            "claim": "Closes で閉じると、完了条件 7 を deploy で確かめる前に Issue が閉じる",
+            "severity": "note",
+            "resolution": "full-auto の規則で Closes は使う。ship の why に、deploy で結果をコメントし、確かめられなければ開き直すと書いた"
+          },
+          {
+            "claim": "受入で戻った差分がレビューを通らない。mcp-server の差分は tower-reviewer の対象外",
+            "severity": "note",
+            "resolution": "code-review の why に code-practice-reviewer を足し、vf-acceptance-run の why に戻ったときの再レビューを書いた"
+          },
+          {
+            "claim": "SKILL.md を pull できないときの扱いがない",
+            "severity": "note",
+            "resolution": "deploy の why に、pull しないときは完了の報告に書くと足した"
+          },
+          {
+            "claim": "受入の feature と run.sh の場所が誤っており、run.sh を作る段がない",
+            "severity": "note",
+            "resolution": "vf-acceptance-write と vf-acceptance-run の why を value/010-mcp-list-projects/acceptance/ に直し、run.sh を vf-acceptance-write が作ると書いた"
+          },
+          {
+            "claim": "vf-articulate を省く理由の欄に最後の活動が抜けている",
+            "severity": "note",
+            "resolution": "理由に欄をすべて書いた"
+          },
+          {
+            "claim": "premises の 3 項目は standard ではなくリポジトリの方針である",
+            "severity": "note",
+            "resolution": "origin を session にした"
+          },
+          {
+            "claim": "heavy:true で vf-harness を簡略化する理由がない",
+            "severity": "note",
+            "resolution": "vf-harness の why に書いた"
+          },
+          {
+            "claim": "autonomous は研究を長時間任される案件の性質で、この案件に合わない",
+            "severity": "note",
+            "resolution": "false にした"
+          },
+          {
+            "claim": "レビューの前に value/010 の文書を書いている",
+            "severity": "note",
+            "resolution": "下書きとして書いた。レビューで列が変わらなかったため、そのまま使う"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass"
+  }
+}

@@ -85,6 +85,11 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   attention and Claude's last reply. Use it instead of read_session one by
   one, e.g. attention=["needs_reply"] for everything waiting for the user.
 - restore_sessions starts dormant sessions again (one, several, or all).
+- list_projects shows the projects a session can be started in (the
+  Navigator's projects and the directories under ~/working), most recently
+  active first; query narrows by words in the name or path. When the user
+  names a project loosely or asks which projects there are, call it, read
+  the names back, and pass the chosen one's "project" to start_session.
 - start_session starts a new session in a project directory, optionally with
   a first prompt. Say which project you resolved before starting it.
   If prompt_delivered is false, the prompt did not go in: with attention
@@ -526,8 +531,25 @@ def restore_sessions(sessions: list[str] | None = None, all_dormant: bool = Fals
     return {"restored": [{"id": t["id"], "name": _summary(t)["name"]} for t in targets]}
 
 
+def _projects() -> list[dict[str, Any]]:
+    """`tower project list --json`: the Navigator's projects, then the directories under ~/working."""
+    return json.loads(_tower("project", "list", "--json") or "[]")
+
+
+def _named(want: str, projects: list[dict[str, Any]], sessions: list[dict[str, Any]]) -> list[str]:
+    """Existing directories a bare name could mean, besides ~/working/<name>.
+
+    Listed projects first; the directories of sessions only when no listed project has the name, so a
+    session in some other folder of the same name does not make a project on the list ambiguous.
+    """
+    dirs = {p["dir"] for p in projects if p.get("name") == want and Path(p["dir"]).is_dir()}
+    if not dirs:
+        dirs = {s["dir"] for s in sessions if s.get("dir") and Path(s["dir"]).name == want and Path(s["dir"]).is_dir()}
+    return sorted(dirs)
+
+
 def _project_dir(project: str) -> str:
-    """A project directory from a path, a name under ~/working, or a session's directory name."""
+    """A project directory from a path, a name under ~/working, a project on the Navigator list, or a session's directory name."""
     want = project.strip()
     p = Path(want).expanduser()
     if p.is_absolute():
@@ -537,13 +559,47 @@ def _project_dir(project: str) -> str:
     working = Path.home() / "working" / want
     if working.is_dir():
         return str(working)
-    dirs = sorted({s["dir"] for s in _sessions() if s.get("dir") and Path(s["dir"]).name == want})
-    dirs = [d for d in dirs if Path(d).is_dir()]
+    dirs = _named(want, _projects(), _sessions())
     if len(dirs) == 1:
         return dirs[0]
     if dirs:
         raise ToolError(f"Several projects are named {want!r}: {', '.join(dirs)}; pass the full path")
-    raise ToolError(f"No project {want!r} (looked for ~/working/{want} and the directories of existing sessions)")
+    raise ToolError(f"No project {want!r} (looked for ~/working/{want}, the Navigator's projects and the "
+                    "directories of existing sessions; list_projects shows the names)")
+
+
+def list_projects(query: str = "") -> list[dict[str, Any]]:
+    """Projects a session can be started in: the Navigator's projects and the directories under ~/working.
+
+    Most recently active first; projects without sessions follow by name. Pass project (not name) to
+    start_session or ask_project: it is the name when the name alone finds that directory, else the path.
+    query keeps only projects whose name or directory contains every word of it (any case).
+    sessions counts Tower's sessions in the project as the Navigator groups them (a worktree's session
+    counts for its repository).
+    """
+    projects = _projects()
+    sessions = _sessions()
+    activity = {s["id"]: int(s.get("last_activity") or 0) for s in sessions}
+    home_working = Path.home() / "working"
+    words = query.lower().split()
+    out = []
+    for p in projects:
+        name, directory = p.get("name", ""), p.get("dir", "")
+        if not all(w in f"{name} {directory}".lower() for w in words):
+            continue
+        ids = p.get("sessions") or []
+        latest = max((activity.get(i, 0) for i in ids), default=0)
+        if (home_working / name).is_dir():
+            by_name = str(home_working / name) == directory
+        else:
+            by_name = _named(name, projects, sessions) == [directory]
+        out.append({"name": name, "project": name if by_name else directory, "dir": directory,
+                    "registered": bool(p.get("registered")), "sessions": len(ids),
+                    "last_activity": _ago(latest) if latest else "", "_t": latest})
+    out.sort(key=lambda r: (-r["_t"], r["name"]))
+    for r in out:
+        del r["_t"]
+    return out
 
 
 def start_session(project: str, prompt: str = "") -> dict[str, Any]:
@@ -789,7 +845,7 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
 
 
 TOOLS = [list_sessions, find_sessions, read_session, read_sessions, send_to_session, wait_for_session,
-         restore_sessions, start_session, remove_session, mark_session_done, ask_project, wait_for_ask]
+         restore_sessions, list_projects, start_session, remove_session, mark_session_done, ask_project, wait_for_ask]
 
 
 # --- auth ---------------------------------------------------------------------

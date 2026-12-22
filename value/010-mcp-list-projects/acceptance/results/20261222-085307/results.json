@@ -1,0 +1,103 @@
+{
+ "run": "20261222-085307",
+ "runner": "bats tests/test_acceptance_010.bats + pytest -k list_projects",
+ "scenarios": [
+  {
+   "name": "登録したプロジェクトが登録の順に、続けて ~/working の直下が名前の順に、重複なく 1 行に 1 つ出力される",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-001"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "存在しない登録・隠しディレクトリ・worktree は出力されず、worktree はリポジトリ本体で出力される",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-002"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "--json は name・dir・registered・sessions を持つ配列を出力する",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-003"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "セッションは Navigator と同じく本体のプロジェクトに数えられ、登録した親のディレクトリには数えられない",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-001",
+    "REQ-010-005"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "help に project list の行があり、知らない引数は exit 2 で断られる",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-004"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "list_projects は各プロジェクトの欄を、最近の活動の順に返す",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-005"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "query で名前かディレクトリの語で絞り込める",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-006"
+   ],
+   "userflow": "UF-010-002"
+  },
+  {
+   "name": "返した project を start_session に渡すと、そのディレクトリで始まる",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-007"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "同じ名前のプロジェクトが複数あるときは、project にパスが入る",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-007"
+   ],
+   "userflow": "UF-010-002"
+  },
+  {
+   "name": "登録した ~/working の外のプロジェクトを名前で始められ、同名が複数なら失敗する",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-008"
+   ],
+   "userflow": "UF-010-001"
+  },
+  {
+   "name": "同じ名前のセッションのディレクトリがあっても、一覧のプロジェクトを名前で始められる",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-008"
+   ],
+   "userflow": "UF-010-002"
+  },
+  {
+   "name": "説明文と SKILL.md に使い方がある",
+   "status": "pass",
+   "requirements": [
+    "REQ-010-009"
+   ],
+   "userflow": "UF-010-001"
+  }
+ ]
+}
