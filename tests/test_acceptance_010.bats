@@ -58,9 +58,8 @@ _list() { env -u TMUX -u TMUX_PANE "$T" project list "$@"; }
     register_project "$OUT"
     run --separate-stderr _list --json
     [ "$status" -eq 0 ]
-    got=$(printf '%s' "$output" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))')
-    want=$(python3 -c 'import json,sys; print(json.dumps([{"name":"monitoring","dir":sys.argv[1],"registered":True,"sessions":[]},{"name":"alpha","dir":sys.argv[2]+"/alpha","registered":False,"sessions":[]},{"name":"zeta","dir":sys.argv[2]+"/zeta","registered":False,"sessions":[]}], sort_keys=True))' "$OUT" "$W")
-    [ "$got" = "$want" ]
+    # Exact text: the Docker image has no python3 or jq.
+    [ "$output" = "[{\"name\":\"monitoring\",\"dir\":\"$OUT\",\"registered\":true,\"sessions\":[]},{\"name\":\"alpha\",\"dir\":\"$W/alpha\",\"registered\":false,\"sessions\":[]},{\"name\":\"zeta\",\"dir\":\"$W/zeta\",\"registered\":false,\"sessions\":[]}]" ]
 }
 
 @test "セッションは Navigator と同じく本体のプロジェクトに数えられ、登録した親のディレクトリには数えられない" {
@@ -71,8 +70,7 @@ _list() { env -u TMUX -u TMUX_PANE "$T" project list "$@"; }
     save_metadata tower_s3 "" "$other"
     run --separate-stderr _list --json
     [ "$status" -eq 0 ]
-    got=$(printf '%s' "$output" | python3 -c 'import json,sys; print(" ".join(p["name"]+"="+",".join(sorted(p["sessions"])) for p in json.load(sys.stdin)))')
-    [ "$got" = "${W##*/}= alpha=tower_s1,tower_s2 zeta= tool=tower_s3" ]
+    [ "$output" = "[{\"name\":\"${W##*/}\",\"dir\":\"$W\",\"registered\":true,\"sessions\":[]},{\"name\":\"alpha\",\"dir\":\"$W/alpha\",\"registered\":false,\"sessions\":[\"tower_s1\",\"tower_s2\"]},{\"name\":\"zeta\",\"dir\":\"$W/zeta\",\"registered\":false,\"sessions\":[]},{\"name\":\"tool\",\"dir\":\"$other\",\"registered\":false,\"sessions\":[\"tower_s3\"]}]" ]
 }
 
 @test "help に project list の行があり、知らない引数は exit 2 で断られる" {
