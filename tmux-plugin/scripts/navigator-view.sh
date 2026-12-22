@@ -68,10 +68,13 @@ show_placeholder() {
 # burst of rows does not flicker.
 show_moving_card() {
     local id="$1" name="" dir="" eol=$'\033[K'
-    if [[ "$id" == dir:* ]]; then
-        dir="${id#dir:}"
+    if [[ "$id" == dir:* || "$id" == dir@* ]]; then
+        dir="${id#dir*:}"
         name="${dir%/}"
         name="${name##*/}"
+    elif [[ "$id" == grp:* ]]; then
+        groups_load
+        name="${TOWER_GROUP_NAME[${id#grp:}]:-No group}"
     elif load_metadata "$id" 2>/dev/null; then
         name="$META_SESSION_NAME"
         dir="$META_LAUNCH_DIR"
@@ -116,6 +119,37 @@ show_project_card() {
     echo "  Sessions  : $n session(s)${eol}"
     echo "${eol}"
     echo -e "  ${C_PANE}a / Enter: new session here    D: remove from list${C_RESET}${eol}"
+    printf '\033[J'
+}
+
+# The group card (#239): what the view shows while a heading without a
+# conductor is selected. What is missing, and the commands that change it.
+show_group_card() {
+    local gid="$1" name lead="" eol=$'\033[K'
+    groups_load
+    name="${TOWER_GROUP_NAME[$gid]:-}"
+    printf '\033[H'
+    echo "${eol}"
+    if [[ -z "$name" ]]; then
+        echo -e "  ${C_HEADER}No group${C_RESET}${eol}"
+        echo "${eol}"
+        echo "  Sessions that are in no group.${eol}"
+        echo "${eol}"
+        echo -e "  ${C_PANE}tower group join GROUP --session NAME   puts one in a group${C_RESET}${eol}"
+        printf '\033[J'
+        return 0
+    fi
+    lead="${TOWER_GROUP_CONDUCTOR[$gid]}"
+    group_members_set "$gid"
+    printf '  %b%s%b%s\n' "$C_HEADER" "$name" "$C_RESET" "$eol"
+    echo "${eol}"
+    echo "  Conductor : ${lead:-none}${eol}"
+    echo "  Sessions  : ${#GROUP_MEMBERS[@]}${eol}"
+    echo "${eol}"
+    echo -e "  ${C_PANE}tower group conductor $gid --session NAME${C_RESET}${eol}"
+    if ((${#GROUP_MEMBERS[@]} == 0)); then
+        echo -e "  ${C_PANE}D: remove the group${C_RESET}${eol}"
+    fi
     printf '\033[J'
 }
 
@@ -343,13 +377,19 @@ main_loop() {
                 show_placeholder
                 last_attached="__placeholder__"
             fi
-        elif [[ "$selected" == dir:* ]]; then
+        elif [[ "$selected" == grp:* ]]; then
+            if [[ "$last_attached" != "__group_${selected}__" ]] || ((SECONDS - last_card_at >= 2)); then
+                show_group_card "${selected#grp:}"
+                last_attached="__group_${selected}__"
+                last_card_at=$SECONDS
+            fi
+        elif [[ "$selected" == dir:* || "$selected" == dir@* ]]; then
             # A project row is selected: no session to attach, show the card.
             # Not cached by last_attached alone — the session count changes
             # while the cursor rests here (a session added or deleted), so
             # redraw on a cadence rather than once.
             if [[ "$last_attached" != "__project_${selected}__" ]] || ((SECONDS - last_card_at >= 2)); then
-                show_project_card "${selected#dir:}"
+                show_project_card "${selected#dir*:}"
                 last_attached="__project_${selected}__"
                 last_card_at=$SECONDS
             fi

@@ -111,6 +111,15 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   mark_session_done marks a session done with a summary (clear=true takes the
   mark off); sending a session a new message also takes it off, except
   /safe-close, which only closes it.
+- A group is a set of sessions working towards one result; it can span
+  projects, and a session is in one group at most. Its conductor, when it has
+  one, is the session that hands out the work and reads the reports, so for
+  work that belongs to a group send the request to the conductor rather than
+  to a member. list_groups shows them. start_session with group puts the new
+  session in one; without it the session joins none, also when a conductor
+  asked for it. create_group, update_group (rename, change the conductor),
+  set_session_group and remove_group change them: say what you will change
+  first. Tower tells a conductor in one line when a member is marked done.
 - wait_for_session waits for a session's reply after send_to_session. It
   returns once the session needs the user, or after timeout_seconds with
   done=false; then call it again (tell the user it is still working).
@@ -195,6 +204,9 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
         # Another running session on the same conversation (#176): both write
         # one transcript, which the user needs to hear about.
         **({"shares_conversation_with": s["shares_conversation_with"]} if s.get("shares_conversation_with") else {}),
+        # Which group the session is in ("" for none) and whether it conducts it (#239).
+        "group": s.get("group", ""),
+        "conductor": bool(s.get("conductor")),
         **_done(s),
     }
 
@@ -602,22 +614,31 @@ def list_projects(query: str = "") -> list[dict[str, Any]]:
     return out
 
 
-def start_session(project: str, prompt: str = "") -> dict[str, Any]:
+def start_session(project: str, prompt: str = "", group: str = "", conductor: bool = False) -> dict[str, Any]:
     """Start a new Claude session in a project directory, with an optional first prompt.
 
     project: a directory path, a name under ~/working, or the directory name of an existing session.
+    group: name or id of the group the session joins; none when left out. conductor=true makes it
+    that group's conductor.
     With a prompt, prompt_delivered says whether Claude took it. False with attention needs_approval
     means a start-up dialog (folder trust) is waiting for the user and the prompt is not sent yet.
     """
+    if conductor and not group.strip():
+        raise ToolError("conductor=true needs a group")
     directory = _project_dir(project)
+    # --no-group: a server started inside a conductor's own session must not join its group unasked.
+    where = ["--group", _group(group)["id"]] if group.strip() else ["--no-group"]
+    if conductor:
+        where.append("--conductor")
     if not prompt.strip():
-        session_id = _tower("open", directory).strip()
-        return {"started": True, "id": session_id, "dir": directory}
+        session_id = _tower("open", directory, *where).strip()
+        return {"started": True, "id": session_id, "dir": directory, **_joined(session_id, group, conductor)}
     # --wait: Claude can stop at a start-up dialog before it takes the prompt
     # (the folder-trust question, #194); the caller must not think it went in.
-    out = _tower("open", directory, "--prompt-file", "-", "--wait", stdin=_typeable(prompt)).split()
+    out = _tower("open", directory, *where, "--prompt-file", "-", "--wait", stdin=_typeable(prompt)).split()
     session_id, outcome = out[0], (out[1] if len(out) > 1 else "timeout")
-    result = {"started": True, "id": session_id, "dir": directory, "prompt_delivered": outcome == "delivered"}
+    result = {"started": True, "id": session_id, "dir": directory, "prompt_delivered": outcome == "delivered",
+              **_joined(session_id, group, conductor)}
     if outcome == "needs_approval":
         result["attention"] = "needs_approval"
         result["note"] = ("Claude is waiting at its folder-trust dialog (Tower answers it by itself only inside "
@@ -626,6 +647,113 @@ def start_session(project: str, prompt: str = "") -> dict[str, Any]:
     elif outcome != "delivered":
         result["note"] = "Claude had not taken the prompt yet when Tower stopped waiting; check with read_session."
     return result
+
+
+# --- groups (#239) ---
+
+
+def _groups() -> list[dict[str, Any]]:
+    return json.loads(_tower("group", "list", "--json") or "[]")
+
+
+def _group(group: str) -> dict[str, Any]:
+    """One group by exact id or name."""
+    want = group.strip()
+    for g in _groups():
+        if want and want in (g["id"], g["name"]):
+            return g
+    raise ToolError(f"No group {want!r}. Use list_groups to see them")
+
+
+def _group_view(g: dict[str, Any], sessions: list[dict[str, Any]]) -> dict[str, Any]:
+    known = {s["id"]: s for s in sessions}
+
+    def brief(session_id: str) -> dict[str, Any]:
+        s = known.get(session_id) or {"id": session_id, "state": ""}
+        return {"id": session_id, "name": _summary(s)["name"], "attention": _attention(s), "done": bool(s.get("done"))}
+
+    lead = g.get("conductor") or ""
+    return {"id": g["id"], "name": g["name"], "conductor": brief(lead) if lead else None,
+            "sessions": [brief(i) for i in g.get("sessions", []) if i != lead]}
+
+
+def _changed(group_id: str) -> dict[str, Any]:
+    return _group_view(_group(group_id), _sessions())
+
+
+def _joined(session_id: str, group: str, conductor: bool) -> dict[str, Any]:
+    """Where a session just started for a group ended up: the CLI only warns when it could not place it."""
+    if not group.strip():
+        return {}
+    try:
+        s = _one(session_id)
+    except ToolError:
+        # The session runs: an error here would make the caller start another.
+        return {"group_note": "Started, but its group could not be read back; check it with list_groups"}
+    out: dict[str, Any] = {"group": s.get("group", ""), "conductor": bool(s.get("conductor"))}
+    if not out["group"] or out["conductor"] != conductor:
+        out["group_note"] = "Started, but it was not placed in the group as asked; use set_session_group or update_group"
+    return out
+
+
+def list_groups() -> list[dict[str, Any]]:
+    """Every group: its name, its conductor (null when it has none) and its other sessions."""
+    sessions = _sessions()
+    return [_group_view(g, sessions) for g in _groups()]
+
+
+def create_group(name: str, conductor: str = "") -> dict[str, Any]:
+    """Create a group and return it. conductor: a session (id, bare uuid or exact name) to lead it."""
+    args = ["group", "new", _typeable(name).strip()]
+    if conductor.strip():
+        args += ["--conductor", _lookup(conductor)["id"]]
+    return _changed(_tower(*args).strip())
+
+
+def update_group(group: str, name: str = "", conductor: str = "", clear_conductor: bool = False) -> dict[str, Any]:
+    """Rename a group, or change who conducts it. Returns the group.
+
+    group: name or id. conductor: a session, which joins the group if it is not in it; the conductor
+    before it stays as an ordinary member. clear_conductor=true leaves the group without one.
+    """
+    if conductor.strip() and clear_conductor:
+        raise ToolError("Give either conductor or clear_conductor, not both")
+    if not (name.strip() or conductor.strip() or clear_conductor):
+        raise ToolError("Nothing to change: give name, conductor or clear_conductor")
+    gid = _group(group)["id"]
+    lead = _lookup(conductor)["id"] if conductor.strip() else ""
+    if name.strip():
+        _tower("group", "rename", gid, _typeable(name).strip())
+    try:
+        if lead:
+            _tower("group", "conductor", gid, "--session", lead)
+        elif clear_conductor:
+            _tower("group", "conductor", gid, "--clear")
+    except ToolError as e:
+        raise ToolError(f"{e} (the group is already renamed to {name.strip()!r})" if name.strip() else str(e)) from e
+    return _changed(gid)
+
+
+def remove_group(group: str, force: bool = False) -> dict[str, Any]:
+    """Remove a group. Its sessions are kept, in no group; one that still has sessions needs force=true."""
+    g = _group(group)
+    _tower("group", "rm", g["id"], *(["--force"] if force else []))
+    return {"removed": True, "id": g["id"], "name": g["name"], "sessions": len(g.get("sessions", []))}
+
+
+def set_session_group(session: str, group: str = "") -> dict[str, Any]:
+    """Move a session into a group, or out of every group when group is empty.
+
+    A session is in one group at most. A conductor that moves stops conducting the group it leaves.
+    Returns the group, or for no group the session.
+    """
+    if not group.strip():
+        s = _lookup(session)
+        _tower("group", "leave", "--session", s["id"])
+        return {"id": s["id"], "name": _summary(s)["name"], "group": ""}
+    gid = _group(group)["id"]
+    _tower("group", "join", gid, "--session", _lookup(session)["id"])
+    return _changed(gid)
 
 
 ASK_WAIT_DEFAULT = 50
@@ -845,7 +973,8 @@ def read_sessions(sessions: list[str] | None = None, attention: list[str] | None
 
 
 TOOLS = [list_sessions, find_sessions, read_session, read_sessions, send_to_session, wait_for_session,
-         restore_sessions, list_projects, start_session, remove_session, mark_session_done, ask_project, wait_for_ask]
+         restore_sessions, list_projects, start_session, remove_session, mark_session_done, ask_project, wait_for_ask,
+         list_groups, create_group, update_group, remove_group, set_session_group]
 
 
 # --- auth ---------------------------------------------------------------------

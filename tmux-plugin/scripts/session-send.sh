@@ -8,7 +8,8 @@
 #   add --force to send while a permission prompt or a question is on screen
 #
 # On success the session id is the only thing on stdout. Exit 2 for a usage
-# error, 1 when the session is unknown, not running, or showing a prompt.
+# error, 1 when the session is unknown, not running, or showing a prompt, 3
+# when the text was typed but not submitted (it is in the session's input).
 #
 # What is refused, and why:
 # - A dormant session. Starting it as a side effect would surprise whoever
@@ -149,14 +150,19 @@ if ((!FORCE)); then
     case "$wait_kind" in
         permission | question)
             handle_error "A $wait_kind prompt appeared while typing; Enter was not pressed. The text is in the session's input. Read it with 'tower capture $SESSION'"
-            exit 1
+            exit 3
             ;;
     esac
 fi
 
+# Scrolled back (copy mode), the pane would keep the Enter for tmux and the
+# text would stay in the input.
+if [[ "$(session_tmux display-message -p -t "$target" '#{pane_in_mode}' 2>/dev/null)" == [1-9]* ]]; then
+    session_tmux send-keys -t "$target" -X cancel 2>/dev/null
+fi
 if ! session_tmux send-keys -t "$target" Enter; then
     handle_error "Could not submit the text in $SESSION"
-    exit 1
+    exit 3
 fi
 
 # New work: the session is no longer done (#186). Asking it to close is

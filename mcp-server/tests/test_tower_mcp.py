@@ -62,6 +62,37 @@ case "$1" in
   done)
     if [[ "$3" == tower_ccc ]]; then echo "Session not registered: tower_ccc" >&2; exit 1; fi
     if [[ "$4" == --clear ]]; then : > {tmp_path}/cleared.txt; else cat > {tmp_path}/done.txt; fi; echo "$3" ;;
+  group)
+    # The record the real CLI keeps, in a file: enough of tower group to round-trip.
+    python3 - {tmp_path}/groups.json "${{@:2}}" <<'PY' ;;
+import json, sys
+path, verb, *rest = sys.argv[1:]
+try: groups = json.load(open(path))
+except FileNotFoundError: groups = []
+session = rest[rest.index("--session") + 1] if "--session" in rest else ""
+g = next((g for g in groups if rest and rest[0] in (g["id"], g["name"])), None)
+def put(target):
+    for x in groups:
+        if x is not target and x["conductor"] == session: x["conductor"] = ""
+        x["sessions"] = [i for i in x["sessions"] if i != session]
+    if target: target["sessions"].append(session)
+if verb == "list": print(json.dumps(groups)); sys.exit()
+if verb == "new":
+    lead = rest[2] if len(rest) > 2 else ""
+    g = {{"id": "g_%08x" % (len(groups) + 1), "name": rest[0], "conductor": lead, "sessions": [lead] if lead else []}}
+    groups.append(g)
+elif verb == "rename": g["name"] = rest[1]
+elif verb == "conductor":
+    if session: put(g)
+    g["conductor"] = session
+elif verb == "join": put(g)
+elif verb == "leave": put(None)
+elif verb == "rm":
+    if g["sessions"] and "--force" not in rest: print("sessions left: pass --force", file=sys.stderr); sys.exit(1)
+    groups.remove(g)
+json.dump(groups, open(path, "w"))
+print(g["id"] if g else session)
+PY
   ask)
     case "$2" in
       start) cat > {tmp_path}/question.txt; echo 20261207-000000-1 ;;
@@ -251,7 +282,7 @@ def test_start_session_resolves_a_project_by_session_dir_name(fake_tower, tmp_pa
     (fake_tower.dir / "list.json").write_text(json.dumps(data))
     r = tower_mcp.start_session("payments", "テストを直して\x1b")
     assert r == {"started": True, "id": "tower_new", "dir": str(proj), "prompt_delivered": True}
-    assert f"open {proj} --prompt-file - --wait" in fake_tower.log.read_text()
+    assert f"open {proj} --no-group --prompt-file - --wait" in fake_tower.log.read_text()
     assert (fake_tower.dir / "prompt.txt").read_text() == "テストを直して"
 
 
@@ -952,3 +983,74 @@ def test_list_projects_is_documented():
     assert tower_mcp.list_projects in tower_mcp.TOOLS
     skill = (Path(tower_mcp.__file__).resolve().parent.parent / "skills" / "tower" / "SKILL.md").read_text()
     assert "list_projects" in skill and "$TOWER project list" in skill
+
+
+# --- groups (011-groups-conductor, #239) ---------------------------------------
+
+
+def test_groups_can_be_made_changed_and_removed(fake_tower):
+    # REQ-011-025: each tool runs its tower group command and returns the group as it is now.
+    g = tower_mcp.create_group("Payments work", conductor="payments 移行")
+    assert g["name"] == "Payments work" and g["sessions"] == []
+    assert g["conductor"] == {"id": "tower_aaa", "name": "payments 移行", "attention": "needs_reply", "done": False}
+    g = tower_mcp.set_session_group("bbb", "Payments work")
+    assert [s["id"] for s in g["sessions"]] == ["tower_bbb"] and g["sessions"][0]["done"] is True
+    g = tower_mcp.update_group("Payments work", name="Payments", conductor="tower_ccc")
+    assert g["name"] == "Payments" and g["conductor"]["id"] == "tower_ccc"
+    assert {s["id"] for s in g["sessions"]} == {"tower_aaa", "tower_bbb"}
+    assert tower_mcp.list_groups() == [g]
+    assert tower_mcp.update_group(g["id"], clear_conductor=True)["conductor"] is None
+    assert tower_mcp.set_session_group("tower_aaa")["group"] == ""
+    assert "tower_aaa" not in json.dumps(tower_mcp.list_groups())
+    with pytest.raises(ToolError, match="--force"):
+        tower_mcp.remove_group("Payments")
+    assert tower_mcp.remove_group("Payments", force=True)["removed"] is True
+    assert tower_mcp.list_groups() == []
+
+
+def test_start_session_joins_a_group_and_list_sessions_shows_it(fake_tower, tmp_path):
+    # REQ-011-025
+    gid = tower_mcp.create_group("Payments")["id"]
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data.append({"id": "tower_new", "state": "active", "group": "Payments", "conductor": False})
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    r = tower_mcp.start_session(str(proj), group="Payments")
+    assert r["group"] == "Payments" and "group_note" not in r
+    # The stand-in never makes it the conductor: the caller must hear that.
+    assert "group_note" in tower_mcp.start_session(str(proj), "go", group=gid, conductor=True)
+    assert "group" not in tower_mcp.start_session(str(proj))
+    calls = fake_tower.log.read_text()
+    assert f"open {proj} --no-group\n" in calls
+    assert f"open {proj} --group {gid}\n" in calls
+    assert f"open {proj} --group {gid} --conductor --prompt-file - --wait" in calls
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    data[0].update(group="Payments", group_id=gid, conductor=True)
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    rows = {r["id"]: r for r in tower_mcp.list_sessions()}
+    assert rows["tower_aaa"]["group"] == "Payments" and rows["tower_aaa"]["conductor"] is True
+    assert rows["tower_bbb"]["group"] == "" and rows["tower_bbb"]["conductor"] is False
+
+
+def test_a_wrong_group_changes_nothing(fake_tower, tmp_path):
+    # REQ-011-002 / REQ-011-012 through MCP
+    tower_mcp.create_group("Payments")
+    for call in (
+        lambda: tower_mcp.start_session(str(tmp_path), group="nope"),
+        lambda: tower_mcp.start_session(str(tmp_path), conductor=True),
+        lambda: tower_mcp.update_group("Payments"),
+        lambda: tower_mcp.update_group("Payments", conductor="aaa", clear_conductor=True),
+        lambda: tower_mcp.set_session_group("aaa", "nope"),
+        lambda: tower_mcp.remove_group("nope"),
+    ):
+        with pytest.raises(ToolError):
+            call()
+    calls = fake_tower.log.read_text()
+    assert "open " not in calls and "group join" not in calls and "group rm" not in calls
+
+
+def test_groups_are_documented():
+    names = {fn.__name__ for fn in tower_mcp.TOOLS}
+    for tool in ("list_groups", "create_group", "update_group", "remove_group", "set_session_group"):
+        assert tool in names and tool in tower_mcp.INSTRUCTIONS

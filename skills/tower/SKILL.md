@@ -6,13 +6,14 @@ description: >-
   「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
   「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
   言ったとき、`tower rename` / `tower list --long|--json` / `tower restore` /
-  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` / `tower ask` を非対話で呼び、
+  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` / `tower ask` / `tower group` を非対話で呼び、
   結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
   止まってるセッション / 他のセッション / 伝えて / 送って / 画面を見て / send / capture /
   完了にして / 終わったセッション / 完了したもの / done /
   ○○のプロジェクトに聞いて / 別のリポジトリについて質問 / ask /
+  グループを作って / グループに入れて / 指揮者にして / group /
   tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
@@ -46,6 +47,8 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「終わったセッションある?」「完了したものを見せて」 | **完了したセッションを見る** | `$TOWER list --json --done` の `name` と `summary` を読み上げる |
 | 「foo では設定をどこで読んでいるか聞いて」、または自分の作業で別のプロジェクトのことを知りたいとき・小さな変更を頼みたいとき | **別のプロジェクトに質問する** | 下の「別のプロジェクトに質問する」の手順 |
 
+| 「payments のグループを作って」「このセッションを指揮者にして」「あのセッションもグループに入れて」 | **グループを扱う** | 下の「グループと指揮者」の手順 |
+
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
 - `open` の `<dir>` は既存ディレクトリ。利用者が名前しか言わないときは
@@ -73,6 +76,31 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 2. `$TOWER done --summary-file -` に要約を標準入力で渡す。現在のセッションが対象になる。
    Tower の pane の外では `--session <id>` が必要である。
 3. 印を外すときは `$TOWER done --clear` を呼ぶ。印は、`tower send` で新しい指示を送ったときも外れる。`/safe-close` は閉じる依頼であり、新しい指示ではないため、送っても外れない。
+
+## グループと指揮者
+
+グループは、一つの成果に向けて動くセッションのまとまりである。プロジェクトとは別の単位で、複数のプロジェクトのセッションを
+入れられる。セッションが属するグループは 1 つまでで、どこにも属さなくてよい。指揮者は 1 つのグループに 1 人までで、
+作業を割り振り、報告を読むセッションである。
+
+| すること | コマンド |
+|---|---|
+| グループを作り、指揮者を決める | `$TOWER group new "<名前>" --conductor <id>` |
+| グループの一覧を見る | `$TOWER group list`(`--json` で id・name・conductor・sessions) |
+| セッションを入れる・外す | `$TOWER group join "<名前>" --session <id>`・`$TOWER group leave --session <id>` |
+| 指揮者を替える・外す | `$TOWER group conductor "<名前>" --session <id>`・`--clear` |
+| 名前を変える・削除する | `$TOWER group rename "<名前>" "<新しい名前>"`・`$TOWER group rm "<名前>" [--force]` |
+| グループのセッションを見る | `$TOWER list --json --group "<名前>"` |
+| グループの中で新しいセッションを始める | `$TOWER open <dir> --group "<名前>" --prompt-file -` |
+
+- `--session` には id か名前を渡す。省くと、現在のセッションが対象になる。
+- 指揮者が `open` か `project new` で始めたセッションは、自動でそのグループに入る。入れないときは `--no-group` を付ける。
+  指揮者でないセッションが始めたものは、`--group` を付けない限り、どこにも入らない。
+- グループを削除しても、セッションは残る。セッションが残っているグループの削除には `--force` が必要である。
+- グループの一員が `tower done` で完了になると、Tower が指揮者に `[tower] Session "…" in group "…" is done. …` で始まる
+  1 行を送る。利用者が書いた文ではない。
+- MCP では、`list_groups`・`create_group`・`update_group`・`remove_group`・`set_session_group` と、`start_session` の
+  `group`・`conductor` が同じ働きをする。MCP の `start_session` は呼び出し元が分からないため、自動ではグループに入らない。
 
 ## 名前の付け方
 
@@ -137,7 +165,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
    - 休眠中のセッションには送れない(exit 1)。先に `$TOWER restore <id>` で復元する。
    - 許可の確認や選択肢が画面に表示されているセッションには送れない(exit 1)。送った文が
      その回答になるためである。回答を送ることが目的のときだけ `--force` を付ける。
-   - 文を入力してから Enter を押すまでに許可の確認が表示されたときは、`send` は Enter を押さずに exit 1 で終了する。
+   - 文を入力してから Enter を押すまでに許可の確認が表示されたときは、`send` は Enter を押さずに exit 3 で終了する。
      文は入力欄に残っているため、`capture` で画面を確かめてから次の操作を決める。
 5. 送り先のセッションの応答は、少し待ってから `capture` で読む。
 

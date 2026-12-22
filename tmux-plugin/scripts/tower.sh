@@ -14,6 +14,7 @@
 #   done        Mark a session done with a summary (or show / clear it)
 #   open        Start a new session in a directory (optional initial prompt)
 #   ask         Put one question to a throwaway Claude in a directory
+#   group       Group sessions and name each group's conductor
 #   project new Create a project directory, git init, start its first session
 #   project add Put a directory on the Navigator list (no session)
 #   project rm  Remove a project from the Navigator list
@@ -51,7 +52,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|ask|project new|project add|project rm|project list|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|project new|project add|project rm|project list|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -60,6 +61,7 @@ Commands:
     --json        JSON array: id state wait name title dir transcript last_activity
     --state S     Only state S (dormant, active, busy, dead, ...): ids only
     --done        Only sessions marked done (ids only without --json)
+    --group G     Only sessions in group G (name or id)
   capture       Print the last lines of a running session's screen
     SESSION_ID    Session to read
     --lines N     How many non-empty lines (default 40)
@@ -84,6 +86,9 @@ Commands:
     --prompt-file PATH   First prompt from a file (- = stdin)
     --wait               With a prompt: also print delivered, needs_approval
                          (a start-up dialog waits for you) or timeout
+    --group G            Put it in group G; add --conductor to make it the
+                         group's conductor. A session opened from a conductor
+                         joins that group by itself (--no-group: it does not)
   ask start DIR Ask a throwaway Claude in DIR; prints a run id at once.
                 It may read and edit files; anything needing approval is refused.
                 No Tower session is left: the record is ~/.claude-tower/ask
@@ -94,10 +99,22 @@ Commands:
     --wait S      Wait up to S seconds for a running one
     --json        As JSON
   ask list      Every kept run, newest first (--json for JSON)
+  group         Sessions working towards one result, with one conductor at most.
+                A session is in one group or none; groups may span projects.
+                When a session in it is done, Tower types one line starting
+                with [tower] into the conductor's session (it waits while the
+                conductor is dormant, done, asking something or being typed in)
+    new NAME [--conductor SESSION]   Make a group; prints its id
+    list [--json]                    Name, id, conductor, number of sessions
+    join GROUP [--session ID]        Move a session into it
+    leave [--session SESSION]        Take a session out of its group
+    conductor GROUP [--session ID | --clear]
+    rename GROUP NEW_NAME
+    rm GROUP [--force]               --force: even with sessions left in it
   project new   Create DIR under ~/working, git init, start its first session
     NAME          Project name (one path component)
     --in PARENT   Parent directory instead of ~/working
-    --prompt / --prompt-file  as for open
+    --prompt / --prompt-file / --group / --no-group  as for open
   project add   Put DIR on the Navigator list without starting a session
     DIR           Existing directory; a worktree adds its repository
   project rm    Remove a project from the Navigator list (no sessions there)
@@ -125,6 +142,7 @@ Key Bindings (in Navigator):
   Enter         Attach to session
   i             Input mode (send command)
   t             Tile mode (view all)
+  v             By project / by group
   /, n/N        Search, next/previous match
   a             New session
   d             Delete session
@@ -188,6 +206,10 @@ main() {
         ask)
             shift
             exec "$SCRIPT_DIR/ask.sh" "$@"
+            ;;
+        group)
+            shift
+            exec "$SCRIPT_DIR/group.sh" "$@"
             ;;
         project)
             shift

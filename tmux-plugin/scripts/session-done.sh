@@ -129,11 +129,15 @@ case "$MODE" in
         # Bare call: it sets globals.
         build_live_id_map
         jsonl=$(find_session_jsonl "$(live_claude_id "$SESSION")" 2>/dev/null) || jsonl=""
+        # Marking it again changes the summary; it is not news for the conductor.
+        if session_done_current "$SESSION"; then was_done=1; else was_done=0; fi
         if ! mark_session_done "$SESSION" "$SUMMARY" "$jsonl"; then
             handle_error "Could not write the summary for $SESSION"
             exit 1
         fi
         handle_success "Marked done: ${SESSION#tower_}" >&2
+        # Its group's conductor hears about it (#239), from another process.
+        if ((!was_done)); then group_notice_done "$SESSION" "$SUMMARY" || true; fi
         ;;
 esac
 echo "$SESSION"

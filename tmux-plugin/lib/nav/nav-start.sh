@@ -32,13 +32,18 @@ _unstartable_reason() {
 }
 
 # Dormant sessions listed under project dir $1, one id per line, in list
-# order.
+# order. In the group view, $2 = the project row's group: only the sessions
+# listed under that row.
 _startable_in_project() {
-    local d="$1" i id
+    local d="$1" group="${2:-}" i id
     for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
         [[ "${SESSION_DIRS[$i]}" == "$d" ]] || continue
         id="${SESSION_IDS[$i]}"
         _row_is_project "$id" && continue
+        if ((NAV_LAID_OUT)) &&
+            [[ -n "${NAV_ROW_HEAD[$i]}" || "${NAV_ROW_GROUP[$i]}" != "$group" ]]; then
+            continue
+        fi
         _state_is_startable "$(get_display_state "$id")" && printf '%s\n' "$id"
     done
     return 0
@@ -76,7 +81,7 @@ _start_one_session() {
 # starts are dropped afterwards rather than replayed onto the list.
 NAV_START_COUNT=0
 start_under_cursor() {
-    local shown="${1:-}" selected id dir state index started=0 failed=0
+    local shown="${1:-}" selected id dir group state index started=0 failed=0
     local -a ids=()
     NAV_START_COUNT=0
     selected=$(get_nav_selected)
@@ -91,7 +96,8 @@ start_under_cursor() {
 
     if _row_is_project "$shown"; then
         dir=$(_row_project_dir "$shown")
-        mapfile -t ids < <(_startable_in_project "$dir")
+        group="${shown#dir@}"
+        mapfile -t ids < <(_startable_in_project "$dir" "${group%%:*}")
         if ((${#ids[@]} == 0)); then
             _nav_hint "No dormant session in this project"
         else

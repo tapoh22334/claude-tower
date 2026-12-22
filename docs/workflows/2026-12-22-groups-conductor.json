@@ -1,0 +1,323 @@
+{
+  "id": "2026-12-22-groups-conductor",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/239",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "feature",
+    "traits": {
+      "heavy": true,
+      "minor": false,
+      "ui": true,
+      "presented": true,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": false,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼(2026-12-22 本人):Tower にグループと指揮者の仕組みを入れ、Claude Code 側の指揮者のスキルを作る。成果物の種類は app-screen(端末の一覧)。観測(origin/main 3c404e2):Tower のセッションの記録は metadata/<id>.meta で、まとまりを表す欄はない。Navigator の並べ方は lib/nav/nav-build.sh のプロジェクト単位だけで、並べ方を変えるキーはない(v は空いている)。完了の印(scripts/session-done.sh)は付けるだけで、ほかのセッションに知らせない。tower open・project new・MCP の start_session に、まとまりを指定する引数はない。heavy は true:新しいコマンド・MCP のツール・画面の並べ方・自動の知らせが増える。ui と presented は true:Navigator の並べ方が 1 つ増える。installed は true:make update と MCP サーバーの再起動が要る。対象のリポジトリは 2 つある。Tower の側は claude-tower(#239)、指揮者のスキル・safe-close・full-auto の追記は dotfiles(https://github.com/tapoh22334/dotfiles/issues/193)に置く。dotfiles の側は文書(スキル)だけで、この列の構築・レビュー・受入・ship の段に含める。既にいる 3 つの指揮者の切り替えは範囲の外で、手順の案を報告に書くだけにする。"
+  },
+  "inputs": [],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "グループと指揮者の Issue は既存になかった(#207・#156 は別件)。claude-tower#239 と dotfiles#193 を manifest で作り、Project に載せた。worktree は claude-tower-groups(feat/groups-conductor)と dotfiles-wt/conductor(feat/conductor-skill)"
+    },
+    {
+      "part": "vf-orient",
+      "why": "作らない案(名前の付け方で代える・プロジェクトの行で代える・Claude Code の仕組みだけで代える)と比べ、価値仮説と外れ判定、要素の表を value/011-groups-conductor/orient.md に書く。全体の目的がまだないため value/purpose.md を書く。目的と作る判断と、本人の判断(本決めと仮決めを分ける)を research/history に置く"
+    },
+    {
+      "part": "vf-articulate",
+      "why": "orient.md の要素の表に core・supporting・generic・omittable のタグを付ける。画面に足す要素(見出しの行・印・並べ方の表示)を絞る",
+      "depth": "light",
+      "depth_reason": "画面は既存の一覧 1 つで、新しい要素は見出しの行・指揮者の印・並べ方の表示の 3 つである。要素の表へのタグ付けで足りる"
+    },
+    {
+      "part": "vf-requirements",
+      "why": "データの不変条件、CLI、自動の所属、完了の知らせ、グループの並べ方、MCP、スキルの側の要求を EARS で書く。スキルの側の要求も同じ requirements.md に置く。溜めた知らせを送り直す契機と、Navigator を開いていないときも届くことを要求に含める"
+    },
+    {
+      "part": "vf-userflows",
+      "why": "人がグループを作る流れ、指揮者が子を開始し、知らせを受けて報告を読む流れ、並べ方を切り替えて指揮者を開く流れを書く"
+    },
+    {
+      "part": "vf-intent",
+      "why": "グループの並べ方の画面・行・知らせの 1 行を単位にし、主な意図(見つけさせる・やり遂げさせる)を決める"
+    },
+    {
+      "part": "vf-ux",
+      "why": "グループの並べ方を 80 桁と 40 桁の文字のワイヤーフレームで value/011-groups-conductor/ux/ に書き、行ごとのキーの働きと、空のグループ・指揮者がいない・休眠・壊れたセッションの状態を洗い出す。画面は 1 つのため、journey と ia は README.md の表にまとめる"
+    },
+    {
+      "part": "design-review",
+      "why": "orient.md と ux/ を app-screen の観点で見る(design-lenses の企画の段)。本決めは固定した決定として渡す"
+    },
+    {
+      "part": "usecase-review",
+      "why": "見出し・印・知らせ・仮決めの各要素について、見て変わる行動の証拠を確かめる。証拠には、手作りの 3 つの指揮者の会話の記録を使う"
+    },
+    {
+      "part": "vf-ui",
+      "why": "端末の UI として、既存の Navigator の配色と字下げ(nav-render.sh)を ANSI の色の名前で value/011-groups-conductor/DESIGN.md に短く写し、その中で見出しの行・指揮者の印・字下げの値を決める。新しい色の系統は作らない。見本のレビューは、実際の画面を作ったあとの screen-review が受け持つ"
+    },
+    {
+      "part": "vf-harness",
+      "why": "既存の関門(bats・integration・e2e・shellcheck・mcp の pytest・tower-reviewer)に加え、知らせの配達の試験の作り方(本物の tmux と偽の Claude の画面)と、構築層への要求(配列の編集を $(...) に入れない・cache はプロジェクトの並びだけを持つ・fork を増やさない)を書く"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "why": "要求ごとのシナリオと run.sh を value/011-groups-conductor/acceptance/ に書き、tests/test_acceptance_011.bats と mcp の pytest に対応させる。スキルの側は、スキルだけを読んだサブエージェントが隔離した Tower で一巡する手順をシナリオにする。base で失敗することを確かめる。この一巡には、子が safe-close の決まりで要約を書き、指揮者が要約から報告の正本の URL をたどるところまでを含める"
+    },
+    {
+      "part": "vf-construct",
+      "why": "lib/groups.sh・scripts/session-group.sh・配達の仕組み・nav-groups.sh・tower.sh・MCP・README・skills/tower/SKILL.md を作る。続けて dotfiles の conductor スキルと、safe-close・full-auto の追記を作る。配達の方式(切り離した配達役を 1 本だけ動かす)は impl-map.md に理由とともに書く"
+    },
+    {
+      "part": "code-review",
+      "why": "tmux-plugin/ の差分は tower-reviewer、mcp-server/ の差分は code-practice-reviewer が見る。スキルの文章は ja-review(言葉・文体)を通す"
+    },
+    {
+      "part": "screen-review",
+      "why": "実際の Navigator を隔離した tmux で起動し、並べ方の 2 つを 80 桁と狭い幅で撮った画像と、キーを押したときの連続したコマを design-lenses の画面の段で見る。指摘で tmux-plugin/ を直したら、その差分を tower-reviewer に通す",
+      "depth": "full",
+      "depth_reason": "表の 2 行目に当たる。一覧の構図の型(並べ方)が 1 つ増え、操作の型(並べ方を切り替えるキー)が加わった"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "why": "run.sh で全シナリオを実行し、証拠を残す。make test・make lint・tests/integration・tests/e2e・mcp の pytest も実行する。戻って直した差分は code-review をもう一度通す"
+    },
+    {
+      "part": "vf-trace",
+      "why": "要求・シナリオ・コードの対応を trace.md に作る"
+    },
+    {
+      "part": "ship",
+      "why": "本人の判断の記録が research/history にあることと rh.py check を確かめてから、claude-tower の PR を作る。gh-ci-wait で CI を確かめてマージする。続けて dotfiles の PR も同じ手順でマージする。PR の本文は ja-review を通す。compose.py notice の出力を claude-tower の PR に貼る"
+    },
+    {
+      "part": "deploy",
+      "why": "make -C ~/.tmux/plugins/claude-tower update を実行し、MCP サーバーを再起動する。導入した tower で group new・list・rm を試し、MCP のコードにツールがあり、サービスが active であることを確かめる。skills/tower は ~/working/claude-tower が main で無変更のときだけ pull --ff-only する。dotfiles は ~/.dotfiles が master で無変更のときだけ pull し、conductor のスキルが ~/.claude/skills から見えることを確かめる。既存の 3 つの指揮者は登録しない。スキルのリンクがなければ、dotfiles の導入の手順(setup.sh など)で張る"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・worktree・一時データを片付け、Tower で完了にする。3 つの指揮者を登録する手順の案は、最後の報告と dotfiles#193 のコメントに書く(コメントは ja-review を通して記録する)"
+    }
+  ],
+  "skipped": [],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "design-review",
+      "parts": [
+        "design-review"
+      ],
+      "what": "観点ごとのレビューと設計の文書の修正を繰り返す",
+      "max": 2,
+      "count": 1,
+      "done": true
+    },
+    {
+      "name": "usecase-review",
+      "parts": [
+        "usecase-review"
+      ],
+      "what": "fiction の判定から orient.md・requirements.md・userflows.md・ux/ へ戻り、要素を外す(機能全体の反証なら vf-orient へ戻る)。そのあと判定し直す",
+      "max": 1,
+      "count": 1,
+      "done": true
+    },
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 3,
+      "done": true
+    },
+    {
+      "name": "screen-review",
+      "parts": [
+        "screen-review"
+      ],
+      "what": "画面のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 1,
+      "done": true
+    },
+    {
+      "name": "vf-acceptance-run",
+      "parts": [
+        "vf-acceptance-run"
+      ],
+      "what": "受入で外れたときに vf-construct へ戻り、走らせ直す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [
+    {
+      "loop": "code-review",
+      "after": 2,
+      "decision": "continue",
+      "extend_by": 1,
+      "reason": "必ず直す指摘が 4 件から 2 件に減り、残る 2 件(知らせの取りこぼしと、終了コードの試験)はこの列の中で直せる。3 回目は、その修正の差分だけを見る"
+    }
+  ],
+  "premises": [
+    {
+      "text": "Tower は Claude Code に依存させず、性質や役割を外から設定できるようにするだけにする",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "持つのはグループと、そこに指揮者がいるかどうかだけで、セッションの種類は作らない",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "グループはプロジェクトとは別の概念で、どこにも属さないセッションも可とする",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "全体の指揮者は作らない",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "報告の責任は子の側にあり、指揮者は調整役に徹する",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。dotfiles#193 の本文に転記)"
+    },
+    {
+      "text": "プロジェクト単位の並べ方を残し、キーで切り替えてグループ・プロジェクト名・セッションの三段で並べる",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "1 つのグループに指揮者は 1 人",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "指揮者が開始したセッションは自動で同じグループに入る。人は開始するときに指定する",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "子の完了は、Tower が指揮者に 1 行で知らせる",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "グループはプロジェクトをまたいでよく、入れ子は作らない",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "指揮者を見出しの行に印付きで出し、未所属は最後に「グループなし」としてまとめる",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "Tower が持つのは所属と指揮者だけで、何をするかはスキルに置く",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-22 本人依頼。#239 の本文に転記)"
+    },
+    {
+      "text": "並べ方を切り替えるキーは v にする",
+      "origin": "session",
+      "source": "nav-loop.sh のキーの割り当て(v は空き)"
+    },
+    {
+      "text": "cache はプロジェクトの並びだけを持ち、グループの並びはそこから導く",
+      "origin": "session",
+      "source": "nav-cache.sh を読んだ設計。切り替えを rebuild なしで即時にするため"
+    },
+    {
+      "text": "知らせは、指揮者が休眠中・許可の確認中・入力中のあいだ溜め、届けられるようになってから送る",
+      "origin": "session",
+      "source": "session-send.sh の安全策と、実際の画面の入力欄の観測"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "vf-ui が DESIGN.md を作らないため、vf-construct の入力の点検と合わない",
+            "severity": "note",
+            "resolution": "短い DESIGN.md を作ることにした"
+          },
+          {
+            "claim": "溜めた知らせを送り直す契機と持ち主が why にない",
+            "severity": "note",
+            "resolution": "vf-requirements と vf-construct の why に書いた"
+          },
+          {
+            "claim": "新しいスキルは pull だけでは ~/.claude/skills から見えない見込みである",
+            "severity": "note",
+            "resolution": "deploy の why にリンクを張る手順を足した"
+          },
+          {
+            "claim": "dotfiles#193 の完了条件 3 が受入の一巡に入るかが明示されていない",
+            "severity": "note",
+            "resolution": "vf-acceptance-write の why に書いた"
+          },
+          {
+            "claim": "premises の 5 項目めの source が誤っている",
+            "severity": "note",
+            "resolution": "dotfiles#193 に直した"
+          },
+          {
+            "claim": "screen-review で直した差分のコードレビューが書かれていない",
+            "severity": "note",
+            "resolution": "screen-review の why に書いた"
+          },
+          {
+            "claim": "dotfiles#193 へのコメントの ja-review が書かれていない",
+            "severity": "note",
+            "resolution": "safe-close の why に書いた"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass",
+    "at_pass": {
+      "at": "2026-12-22T14:28:07+09:00",
+      "head": "3c404e25bb4846579227dd13e59f71a41fff3f30",
+      "base": "origin/main",
+      "changed": []
+    }
+  }
+}

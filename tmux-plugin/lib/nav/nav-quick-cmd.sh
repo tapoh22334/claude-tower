@@ -213,6 +213,8 @@ _quick_cmd_row_context() {
     if _row_is_project "$id"; then
         dir=$(_row_project_dir "$id")
         label="${label%% ─*}"
+    elif _row_is_group "$id"; then
+        dir=""
     fi
     QUICK_CMD_ROW_ID="$id"
     QUICK_CMD_ROW_LABEL="$label"

@@ -168,7 +168,7 @@ update:
 	@tmux -L claude-tower kill-server 2>/dev/null && echo "✓ Navigator killed" || echo "  (not running)"
 	@echo "=== Restarting MCP server (tower-mcp) ==="
 	@if systemctl --user cat tower-mcp.service >/dev/null 2>&1; then \
-		systemctl --user restart tower-mcp && echo "✓ tower-mcp restarted"; \
+		systemctl --user daemon-reload && systemctl --user restart tower-mcp && echo "✓ tower-mcp restarted"; \
 	else echo "  (tower-mcp service not installed)"; fi
 	@echo "=== Done — press prefix + t to relaunch ==="
 

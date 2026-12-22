@@ -23,6 +23,8 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 pane runs the same conversation; "" when none, #176),
 #                 done (marked done with `tower done`, #186), done_at (epoch
 #                 seconds, 0 when not done) and summary ("" when not done).
+#                 group (name), group_id and conductor (true for the one
+#                 that conducts it; "" and false when in no group, #239).
 #                 wait is the older, raw signal (input, permission, question;
 #                 "" when working or not running). attention is the answer to
 #                 "does it need a person" (see lib/session-attention.sh): only
@@ -35,6 +37,7 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #   --state S     only sessions in state S; without --long or --json, prints
 #                 the ids one per line, ready to hand to `tower restore`
 #   --done        only sessions marked done (#186); combines like --state
+#   --group G     only the sessions in group G (name or id); like --state
 # A bare FORMAT word (raw, pretty) keeps the old behaviour; `json` is the
 # same as --json.
 format=""
@@ -43,6 +46,7 @@ json=0
 only_id=""
 want_state=""
 want_done=0
+want_group=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --long | -l) long=1 ;;
@@ -57,6 +61,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --state=*) want_state="${1#--state=}" ;;
         --done) want_done=1 ;;
+        --group)
+            [[ $# -ge 2 && -n "$2" ]] || {
+                handle_error "--group needs a group name or id"
+                exit 2
+            }
+            want_group="$2"
+            shift
+            ;;
         --id)
             [[ $# -ge 2 ]] || {
                 handle_error "--id needs a session id"
@@ -78,6 +90,14 @@ if [[ -n "$want_state" ]]; then
             exit 2
             ;;
     esac
+fi
+
+# Loaded once for every row; group_resolve loads the groups itself.
+if [[ -n "$want_group" ]]; then
+    group_resolve "$want_group" || exit 1
+    want_group="$GROUP_ID"
+else
+    groups_load
 fi
 
 # One --long line. Every field is single-line: a tab or newline inside a
@@ -104,8 +124,8 @@ if [[ -n "$only_id" ]] && ((!json)); then
     handle_error "--id works with --json only"
     exit 2
 fi
-if [[ -n "$only_id" ]] && { [[ -n "$want_state" ]] || ((want_done)); }; then
-    handle_error "--id cannot be combined with --state or --done"
+if [[ -n "$only_id" ]] && { [[ -n "$want_state$want_group" ]] || ((want_done)); }; then
+    handle_error "--id cannot be combined with --state, --done or --group"
     exit 2
 fi
 
@@ -170,18 +190,24 @@ _json_line() {
         [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
         summary=$(session_done_summary "$session_id") || summary=""
     fi
+    local group="" gid="" conductor=false
+    if group_of_set "$session_id"; then
+        gid="$GROUP_OF"
+        group="${TOWER_GROUP_NAME[$gid]}"
+        if [[ "${TOWER_GROUP_CONDUCTOR[$gid]}" == "$session_id" ]]; then conductor=true; fi
+    fi
     local -a q=()
     local v
-    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary"; do
+    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid"; do
         _json_str_set "$v"
         q+=("$JSON_STR")
     done
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s}' \
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s}' \
         "${q[0]}" "${q[1]}" "${q[2]}" \
         "${q[3]}" "${q[4]}" "${q[5]}" \
         "${q[6]}" "$activity" "${q[7]}" \
         "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "${q[8]}" \
-        "$done" "$done_at" "${q[9]}"
+        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor"
 }
 
 # The plain --json is kept for a few seconds and handed to every caller in
@@ -224,7 +250,7 @@ _serve_list_json_cache() {
     return 0
 }
 
-if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_JSON_TTL > 0)); then
+if ((json)) && [[ -z "$only_id$want_state$want_group" ]] && ((!want_done && LIST_JSON_TTL > 0)); then
     _serve_list_json_cache && exit 0
     list_json_started=$(_list_now)
     mkdir -p "${list_json_cache%/*}" 2>/dev/null || true
@@ -252,7 +278,7 @@ if ((json)) && [[ -z "$only_id" && -z "$want_state" ]] && ((!want_done && LIST_J
     # The cached build failed: build here as before, errors and all.
 fi
 
-if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
+if ((long || json || want_done)) || [[ -n "$want_state$want_group" ]]; then
     # Follow /clear'd sessions to the conversation their pane runs now, as
     # the Navigator does; without the map live_claude_id falls back to the
     # live_id the Navigator last recorded, stale when it is not running.
@@ -290,6 +316,10 @@ if ((long || json || want_done)) || [[ -n "$want_state" ]]; then
     while IFS=':' read -r session_id state; do
         [[ -z "$session_id" ]] && continue
         [[ -n "$want_state" && "$state" != "$want_state" ]] && continue
+        if [[ -n "$want_group" ]]; then
+            group_of_set "$session_id" || continue
+            [[ "$GROUP_OF" == "$want_group" ]] || continue
+        fi
         ((want_done)) && ! session_done_current "$session_id" && continue
         if ((json)); then
             ((first)) || echo ","

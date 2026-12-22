@@ -289,6 +289,7 @@ _render_key_into() {
     nav_focus_into
     NAV_RENDER_KEY="$1|$NAV_FOCUS|${NAV_TERM_COLS:-}|${NAV_TERM_LINES:-}|${TOWER_TERM_COLS:-}|${TOWER_TERM_LINES:-}"
     NAV_RENDER_KEY+="|${NAV_TAB_INDEX:-}|${NAV_TAB_PARKED:-}|${NAV_TABS_READY:-}|${BROKEN_START:-}"
+    NAV_RENDER_KEY+="|${NAV_LAID_OUT:-}|${NAV_HAVE_GROUPS:-}|${NAV_FOOT_MSG:-}"
     NAV_RENDER_KEY+="|${NAV_SEARCH_QUERY:-}|${NAV_SEARCH_MSG:-}|${NAV_JUMP_ACTIVE:-}"
     NAV_RENDER_KEY+="|${NAV_QUICK_CMD_STATUS:-}|${NAV_QUICK_CMD_RUNNING:-}"
     NAV_RENDER_KEY+="|${SESSION_IDS[*]+${SESSION_IDS[*]}}|${SESSION_DISPLAYS[*]+${SESSION_DISPLAYS[*]}}"
@@ -389,7 +390,11 @@ render_list() {
     elif _newp_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_NEWP_FOOTER}${NAV_C_NORMAL}"
     elif [[ -n "${NAV_JUMP_ACTIVE:-}" ]]; then
-        footer_line="${NAV_C_ACCENT}jump: project letter, then row letter  Esc:cancel${NAV_C_NORMAL}"
+        footer_line="${NAV_C_ACCENT}jump: type the two letters shown  Esc:cancel${NAV_C_NORMAL}"
+    elif [[ -n "${NAV_FOOT_MSG:-}" ]]; then
+        footer_line="$NAV_FOOT_MSG"
+    elif ((NAV_HAVE_GROUPS)); then
+        footer_line="${NAV_C_DIM}${NAV_GROUP_KEYS}${NAV_C_NORMAL}"
     else
         footer_line="${NAV_C_DIM}j/k:nav ↵:open Tab:filter /:find f:jump a:add c:copy D:del t:tile ?:help :cmd${NAV_C_NORMAL}"
     fi
@@ -401,19 +406,27 @@ render_list() {
     # line taller than the terminal, every redraw scrolls the screen — the
     # header (and the search note on it) scrolls off and the refresh loop
     # turns into an endless upward crawl.
-    local max_lines
+    local max_lines footer_rows
     if [[ -z "$header_rows" ]]; then
         _wrapped_rows_into "$header_line" "$cols"
         header_rows=$NAV_WRAPPED_ROWS
     fi
     _wrapped_rows_into "$footer_line" "$cols"
-    max_lines=$((term_height - 2 - header_rows - NAV_WRAPPED_ROWS))
+    footer_rows=$NAV_WRAPPED_ROWS
+    if ((NAV_LAID_OUT)) && [[ "$footer_line" != *j/k:nav* ]]; then
+        # A one-line message must not move the rows: the blank lines between
+        # groups would come and go with it.
+        _wrapped_rows_into "$NAV_GROUP_KEYS" "$cols"
+        if ((NAV_WRAPPED_ROWS > footer_rows)); then footer_rows=$NAV_WRAPPED_ROWS; fi
+    fi
+    max_lines=$((term_height - 2 - header_rows - footer_rows))
     [[ $max_lines -lt 1 ]] && max_lines=1
 
     # The second line is the tab bar (#213); it was a blank spacer before,
     # so the height budget is unchanged.
     _nav_tab_visibility "$selected_index"
     _nav_tab_bar "$cols"
+    _nav_view_note "$cols"
     output+="${header_line}${eol}\n"
     output+="${NAV_TAB_BAR}${eol}\n"
 
@@ -432,7 +445,8 @@ render_list() {
         local -a body_lines=() body_idx=()
         local i display row jump="${NAV_JUMP_ACTIVE:-}" jump_budget=0
         [[ -z "$jump" ]] || jump_budget=$(($(_content_width) - 3))
-        local broken_rule=""
+        local broken_rule="" cur_line=-1 gaps=0
+        if [[ -n "$jump" ]] && ((NAV_LAID_OUT)); then jump_budget=$((NAV_GROUP_W - 4)); fi
         for ((i = 0; i < ${#SESSION_IDS[@]}; i++)); do
             # A row the current tab filters out is not drawn at all; the
             # rule above the broken rows goes with the first one shown.
@@ -451,7 +465,22 @@ render_list() {
             # (nav-jump.sh); the row itself is drawn as usual after it.
             NAV_JUMP_CELL=""
             [[ -z "$jump" ]] || _jump_cell "$i"
-            if _row_is_project "${SESSION_IDS[$i]}"; then
+            if ((NAV_LAID_OUT)); then
+                # Group view: the row is whole, indent and all.
+                if [[ -n "${NAV_ROW_HEAD[$i]}" ]]; then
+                    if ((${#body_lines[@]} > 0)); then
+                        body_lines+=("")
+                        body_idx+=(-2)
+                        gaps=1
+                    fi
+                fi
+                row="$display"
+                if [[ $i -eq $selected_index ]]; then
+                    cur_line=${#body_lines[@]}
+                    _strip_ansi_into "$display"
+                    row="${NAV_C_SELECTED}${NAV_STRIPPED}${NAV_C_NORMAL}"
+                fi
+            elif _row_is_project "${SESSION_IDS[$i]}"; then
                 # A project row is the group header. Selected, it is shown
                 # in reverse video with its own colours stripped (they would
                 # reset the highlight part-way along the line).
@@ -474,23 +503,64 @@ render_list() {
             body_idx+=("$i")
         done
 
+        local n
+        if ((gaps && ${#body_lines[@]} > max_lines)); then
+            # No room for the blank lines between groups.
+            local -a all_lines=("${body_lines[@]}") all_idx=("${body_idx[@]}")
+            local at_cur=$cur_line
+            body_lines=()
+            body_idx=()
+            for ((n = 0; n < ${#all_lines[@]}; n++)); do
+                ((all_idx[n] == -2)) && continue
+                ((n == at_cur)) && cur_line=${#body_lines[@]}
+                body_lines+=("${all_lines[$n]}")
+                body_idx+=("${all_idx[$n]}")
+            done
+        fi
+
         local total=${#body_lines[@]}
-        local shown=$total
+        local shown=$total top=0 pin=-1
         if [[ $total -gt $max_lines ]]; then
             shown=$((max_lines - 1))   # keep one row for "+N more"
             [[ $shown -lt 1 ]] && shown=1
+            if ((NAV_LAID_OUT)); then
+                local head=-1
+                NAV_LINE_HEAD=()
+                for ((n = 0; n < total; n++)); do
+                    i=${body_idx[$n]}
+                    if ((i == -1)); then head=-1; elif ((i >= 0)) && [[ -n "${NAV_ROW_HEAD[$i]}" ]]; then head=$n; fi
+                    NAV_LINE_HEAD[n]=$head
+                done
+                _scroll_window "$total" "$shown" "$cur_line"
+                top=$NAV_SCROLL_TOP
+                pin=$NAV_SCROLL_PIN
+            fi
         fi
-        local n
-        for ((n = 0; n < shown; n++)); do
-            output+="${body_lines[$n]}${eol}\n"
+        for ((n = top; n < top + shown; n++)); do
+            if ((n == top && pin >= 0)); then
+                output+="${body_lines[$pin]}${eol}\n"
+            else
+                output+="${body_lines[$n]}${eol}\n"
+            fi
         done
         if [[ $shown -lt $total ]]; then
             # Count hidden *sessions*, not hidden lines
-            local hidden=0
-            for ((n = shown; n < total; n++)); do
-                if [[ "${body_idx[$n]}" -ge 0 ]]; then hidden=$((hidden + 1)); fi
+            local hidden=0 above=0 more
+            for ((n = 0; n < total; n++)); do
+                if ((n >= top && n < top + shown && !(n == top && pin >= 0))) || ((n == pin)); then continue; fi
+                i=${body_idx[$n]}
+                ((i >= 0)) || continue
+                # Headings and project rows are no sessions there.
+                if ((NAV_LAID_OUT)) && ! nav_id_is_session "${SESSION_IDS[$i]}"; then continue; fi
+                hidden=$((hidden + 1))
+                if ((n <= top)); then above=$((above + 1)); fi
             done
-            output+="${NAV_C_DIM}... +${hidden} more${NAV_C_NORMAL}${eol}\n"
+            more="+${hidden} more"
+            if ((NAV_LAID_OUT)); then
+                more="+$((hidden - above)) below"
+                if ((hidden == 0)); then more=""; elif ((above == hidden)); then more="+$above above"; elif ((above > 0)); then more="+$above above, $more"; fi
+            fi
+            output+="${NAV_C_DIM}...${more:+ $more}${NAV_C_NORMAL}${eol}\n"
         fi
     fi
 
@@ -521,20 +591,19 @@ show_help() {
     clear
     echo -e "${NAV_C_HEADER}Navigator Help${NAV_C_NORMAL}"
     echo "  Navigation:"
-    echo "    j / ↓      Move down"
-    echo "    k / ↑      Move up"
-    echo "    g / G      Go to first / last session"
+    echo "    j / ↓      Move down;  k / ↑  up;  g / G  first / last session"
     echo "    / text     Search; n / N next / previous match (empty / clears)"
-    echo "    f x y      Jump: x = project, y = row in it (a = the project row)"
+    echo "    f x y      Jump: type the two letters shown (x = block, y = row)"
     echo ""
     echo "  Actions:"
     echo "    Enter / i  Open the session (resumes a ○ dormant one first);"
     echo "               on a project row, type its first instruction (↵ starts)"
     echo "    r          Start ○/• dormant session(s), stay in the list"
-    echo "    a          Add session (new ones start in the cursor's project)"
+    echo "    a          Add session (starts in the cursor's project and group)"
     echo "    c          Copy: new session that continues this conversation"
-    echo "    D          Delete from Tower (transcript kept) / remove a project"
-    echo "    Tab/S-Tab  Filter: All/Ask/Reply/Done (finished or gone)   t  Tile"
+    echo "    D          Delete from Tower (transcript kept); a project, a group"
+    echo "    Tab/S-Tab  Filter: All/Ask/Reply/Done"
+    echo "    v          List by project or by group;  t  Tile (all at once)"
     echo "    : text     Run text as a Claude instruction in the background;"
     echo "               ↑/↓ history, result on the right   :q quit   ? this help"
     echo ""
@@ -545,7 +614,8 @@ show_help() {
     # The blank line before "Press any key" went to the second States line.
     echo "  States:  ${SPINNER_FRAMES[0]} working  • new output  ✚ not opened yet  ✔ done  ○ dormant"
     echo "           ◇ external  ✗/? gone  blank idle"
-    echo "  Badges:  ✦N agents  ⚙N shells (after the icon)  ⚡N unmanaged claude in dir"
+    echo "  Badges:  ✦N agents  ⚙N shells  ⚡N unmanaged claude in dir"
+    echo "  Groups:  ⚑ conductor (↵ opens it)  [N notices] waiting to reach it"
     echo -e "${NAV_C_DIM}Press any key to continue...${NAV_C_NORMAL}"
     read -rsn1
 }
