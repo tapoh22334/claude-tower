@@ -160,7 +160,12 @@ fi
 if [[ "$(session_tmux display-message -p -t "$target" '#{pane_in_mode}' 2>/dev/null)" == [1-9]* ]]; then
     session_tmux send-keys -t "$target" -X cancel 2>/dev/null
 fi
+# Marked only now: a text left in the input is not a prompt yet. The hook
+# runs as soon as it is submitted, also while Claude is busy, so the mark is
+# short: a built-in command (/compact) uses none, and the person may be next.
+session_sender_mark "$SESSION" 15
 if ! session_tmux send-keys -t "$target" Enter; then
+    session_sender_clear "$SESSION"
     handle_error "Could not submit the text in $SESSION"
     exit 3
 fi

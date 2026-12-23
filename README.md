@@ -310,6 +310,8 @@ export TOWER_QUEUE_REFRESH=2
 export TOWER_REBUILD_MIN_GAP=10        # quiet period between list rebuilds
 export CLAUDE_TOWER_LIST_JSON_TTL=10   # seconds `tower list --json` reuses its answer (0: never)
 export CLAUDE_TOWER_NAV_IDLE_GAP=60     # quiet period between list rebuilds while no terminal is attached
+export CLAUDE_TOWER_HOOKS=1             # 0: start Claude without Tower's hooks; 1: CLAUDE_TOWER_PROGRAM is a wrapper that passes --settings on
+export CLAUDE_TOWER_EVENTS_KEEP_MONTHS=24   # months of the session record to keep
 export CLAUDE_TOWER_DEBUG=1            # verbose logging
 ```
 
@@ -331,6 +333,48 @@ transcript — whether it exists, when it was last active, its working
 directory. Tower's registry only maps a `tower_<uuid>` to the Claude session
 it came from, plus a name if you gave one. That is why unregistering never
 destroys anything, and why a session started outside Tower can be adopted.
+
+### The session record
+
+Tower keeps a record of what happened to each session, for programs that
+measure how sessions are used. It holds times, states and ids, never a prompt,
+a reply, a summary or a session's name.
+
+Tower starts Claude with `--settings` and a file of hooks
+(`~/.claude-tower/metadata/session-hooks.json`), so Claude itself says when a
+turn starts, ends or waits for you. Your own hooks keep running, and a
+`claude` you start yourself is not touched. Tower leaves its hooks out when the
+program is not called `claude` (unless `CLAUDE_TOWER_HOOKS=1`), when
+`CLAUDE_TOWER_PROGRAM` already has `--settings`, and with
+`CLAUDE_TOWER_HOOKS=0`. The state of such a session is read from its screen, as
+is that of a session started before Tower had hooks, until it is restarted.
+`tower list --json` says which it is (`"hooks"`).
+
+The record is `~/.claude-tower/metadata/events/events-YYYY-MM.jsonl`, one JSON
+object per line, 512 bytes at most. Ignore keys and events you do not know; a
+`v` other than 1 means a key changed its meaning.
+
+| Key | In | Meaning |
+|-----|----|---------|
+| `v` `ts` `id` `ev` `src` | every line | version (1), time (Unix seconds), Tower session, event, who wrote it (`hook` or `tower`) |
+| `state` | `run`, `state`, `input` when it changed | `working`, `background`, `needs_reply` or `needs_approval` |
+| `from` `peer` | `input` | who sent the prompt: `owner`, `session` (`peer` is its id) or `auto` (Claude Code itself) |
+| `why` `cid` | `run` | `start`, `resume` or `clear`; Claude's own session id |
+| `project` | `created`, `done`, `undone`, `removed` | project directory |
+| `created` | `done`, `removed` | when the session was registered |
+| `renew` | `done` | `true` when it was done already and only the summary changed |
+| `done` | `removed` | whether it was marked done |
+
+Lines are nearly in the order of their times, not exactly: sort by `ts` if you
+need the last one.
+
+Events: `created`, `run` (Claude started), `input` (a prompt), `state`, `end`
+(Claude ended), `done`, `undone`, `removed`.
+
+A prompt sent with `tower send` or `tower open --prompt` counts as `session`
+when the command runs inside a Claude session, and as `owner` otherwise. A
+program that knows better sets `CLAUDE_TOWER_SENDER` to `owner`, `session` or
+`auto`.
 
 ## Troubleshooting
 

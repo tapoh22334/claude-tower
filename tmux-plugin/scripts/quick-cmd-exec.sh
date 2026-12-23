@@ -85,6 +85,8 @@ rc=0
     cd "$cwd" || exit 1
     unset TMUX TMUX_PANE
     export CLAUDE_TOWER_DIR="${SCRIPT_DIR%/scripts}"
+    # What it sends to a session is the person's own instruction (#242).
+    export CLAUDE_TOWER_SENDER=owner
     printf '%s' "$prompt" | "$CLAUDE_BIN" "${args[@]}"
 ) >"$dir/result.json" 2>"$dir/stderr" || rc=$?
 

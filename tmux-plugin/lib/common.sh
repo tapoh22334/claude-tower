@@ -334,9 +334,11 @@ _CLAUDE_BASH_TOOL_VARS=(AI_AGENT GIT_EDITOR COREPACK_ENABLE_AUTO_PIN NoDefaultCu
 # environment, it reached every pane, so `tower` and the test suite run inside
 # a session started detached without being asked (#167). The user's own
 # settings under the TOWER_ prefix (TOWER_FINDER, TOWER_PROJECTS_DIR, ...)
-# are not among them.
+# are not among them. The last two (#242) are true of one caller and of one
+# pane: who is asking, and which session this is.
 _TOWER_CONTROL_VARS=(TOWER_START_DETACH TOWER_NAV_PANE TOWER_QUIET_ERRORS
-    TOWER_ADD_DEFAULT_DIR TOWER_TERM_COLS TOWER_TERM_LINES TOWER_TTY)
+    TOWER_ADD_DEFAULT_DIR TOWER_TERM_COLS TOWER_TERM_LINES TOWER_TTY
+    CLAUDE_TOWER_SENDER CLAUDE_TOWER_SESSION_ID)
 
 _is_tower_control_var() {
     local v
@@ -1120,7 +1122,8 @@ save_metadata() {
 
     ensure_metadata_dir
 
-    local metadata_file="${TOWER_METADATA_DIR}/${session_id}.meta"
+    local metadata_file="${TOWER_METADATA_DIR}/${session_id}.meta" is_new=""
+    [[ -f "$metadata_file" ]] || is_new=1
 
     {
         if [[ -n "$session_name" ]]; then
@@ -1131,6 +1134,7 @@ save_metadata() {
         fi
         echo "created_at=$(date -Iseconds)"
     } >"$metadata_file"
+    if [[ -n "$is_new" ]]; then session_event created "$session_id"; fi
 }
 
 # Load session metadata from file
@@ -1318,8 +1322,15 @@ session_done_current() {
     is_session_done "$1"
 }
 
+# Several readers can notice the new work at once; the one whose rename
+# succeeds took the mark off and records it.
 clear_session_done() {
-    rm -f "${TOWER_METADATA_DIR}/${1}.done" 2>/dev/null || true
+    local file="${TOWER_METADATA_DIR}/${1}.done"
+    [[ -f "$file" ]] || return 0
+    if mv "$file" "$file.$BASHPID" 2>/dev/null; then
+        rm -f "$file.$BASHPID" 2>/dev/null || true
+        session_event undone "$1"
+    fi
 }
 
 # Whether prompt text $1 only asks the session to close (#232): /safe-close,
@@ -1390,9 +1401,13 @@ delete_metadata() {
     # The initial prompt `tower open` saved for the session (see
     # start_claude_session) has no reader once the session is gone.
     rm -f "${TOWER_METADATA_DIR}/${session_id}.prompt" 2>/dev/null || true
-    # Nor the new-session mark (#151), nor the done mark (#186).
+    # Nor the new-session mark (#151), nor the done mark (#186): it goes with
+    # the session, which is not the same as taking it off. Nor what the hooks
+    # and a sender left for it (#242).
     clear_session_new "$session_id"
-    clear_session_done "$session_id"
+    rm -f "${TOWER_METADATA_DIR}/${session_id}.done" 2>/dev/null || true
+    hook_state_clear "$session_id"
+    session_sender_clear "$session_id"
 }
 
 # ----------------------------------------------------------------------------
@@ -1611,6 +1626,13 @@ unregister_project() {
 # relaunched elsewhere in the pane, or a cd between repeated /clears, shows
 # under the old project just until its first prompt.
 session_cwd_dir() {
+    _session_cwd_set "$1"
+    echo "$SESSION_CWD"
+}
+
+# The same into SESSION_CWD, for a list build. Call it bare.
+SESSION_CWD=""
+_session_cwd_set() {
     local session_id="$1" jsonl cwd="" claude_id launch_id="${1#tower_}"
     # Through the build's memo (lib/list-snapshot.sh): the Navigator asks
     # this of every row of every rebuild.
@@ -1629,7 +1651,7 @@ session_cwd_dir() {
     if [[ -n "$cwd" ]] && _memo_canon "$cwd"; then
         cwd="$MEMO_CANON"
     fi
-    echo "$cwd"
+    SESSION_CWD="$cwd"
 }
 
 # The project a session is listed under: session_cwd_dir, with a worktree
@@ -2211,10 +2233,14 @@ start_claude_session() {
 
     _scrub_session_server_env
 
-    if ! session_tmux new-session -d -s "$session_id" -c "$working_dir" -e "PATH=$(_pane_path)"; then
+    if ! session_tmux new-session -d -s "$session_id" -c "$working_dir" -e "PATH=$(_pane_path)" \
+        -e "CLAUDE_TOWER_SESSION_ID=$session_id"; then
         handle_error "Failed to create tmux session"
         return 1
     fi
+    hook_state_clear "$session_id"
+    session_hooks_flag_set
+    program+="$HOOKS_FLAG"
 
     # The project is remembered from here on, with or without sessions.
     register_project "$working_dir" || true
@@ -2233,6 +2259,9 @@ start_claude_session() {
         claude_cmd="$program --session-id $claude_id"
         if [[ -n "$prompt_file" ]]; then
             claude_cmd+=" \"\$(cat $(printf '%q' "$prompt_file"))\""
+            # Claude takes it once it has started, and after the folder-trust
+            # dialog where there is one.
+            session_sender_mark "$session_id" 900
         fi
     fi
     if [[ -n "${TOWER_START_DETACH:-}" ]]; then
@@ -2377,10 +2406,15 @@ delete_session() {
         fi
     fi
 
+    local done=false
+    is_session_done "$session_id" && done=true
+    session_event_facts "$session_id"
+
     session_tmux kill-session -t "$session_id" 2>/dev/null || true
     delete_metadata "$session_id"
 
     handle_success "Session deleted: ${session_id#tower_}"
+    session_event_write removed "$session_id" ",\"done\":$done"
 }
 
 # Restart Claude in a session
@@ -2414,7 +2448,9 @@ restart_session() {
         handle_error "Cannot find ${TOWER_PROGRAM%% *} on PATH or in ~/.local/bin (set CLAUDE_TOWER_PROGRAM to its full path)"
         return 1
     fi
-    local claude_cmd="$program --resume ${session_id#tower_}"
+    hook_state_clear "$session_id"
+    session_hooks_flag_set
+    local claude_cmd="$program$HOOKS_FLAG --resume ${session_id#tower_}"
 
     session_tmux send-keys -t "$session_id" "$claude_cmd" C-m
 
@@ -2489,6 +2525,10 @@ nav_read_key() {
 # ============================================================================
 # Claude session derivation (jsonl parsing)
 # ============================================================================
+# shellcheck source=events.sh
+source "${BASH_SOURCE[0]%/*}/events.sh"
+# shellcheck source=session-events.sh
+source "${BASH_SOURCE[0]%/*}/session-events.sh"
 # shellcheck source=list-snapshot.sh
 source "${BASH_SOURCE[0]%/*}/list-snapshot.sh"
 # shellcheck source=claude-sessions.sh

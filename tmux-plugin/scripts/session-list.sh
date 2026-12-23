@@ -134,28 +134,6 @@ if ((long && json)); then
     exit 2
 fi
 
-# A JSON string literal. Backslash and quote escaped, tab/newline/CR spelled
-# out, any other control character dropped: names and titles come from what
-# people typed, and one stray byte must not make the whole array unparseable.
-_json_str() {
-    _json_str_set "$1"
-    printf '%s' "$JSON_STR"
-}
-
-# The same literal into JSON_STR, without a subshell: a row has nine of
-# them. Call it bare.
-JSON_STR=""
-_json_str_set() {
-    local s="$1"
-    s="${s//\\/\\\\}"
-    s="${s//\"/\\\"}"
-    s="${s//$'\t'/\\t}"
-    s="${s//$'\n'/\\n}"
-    s="${s//$'\r'/\\r}"
-    s="${s//[$'\x01'-$'\x1f']/}"
-    JSON_STR="\"${s}\""
-}
-
 # One --json object, on one line.
 _json_line() {
     local session_id="$1" state="$2" claude_id name="" title="" dir="" jsonl="" wait="" activity=0
@@ -190,6 +168,10 @@ _json_line() {
         [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
         summary=$(session_done_summary "$session_id") || summary=""
     fi
+    # The project it is listed under: a worktree's repository.
+    local project=""
+    _session_cwd_set "$session_id"
+    if [[ -n "$SESSION_CWD" ]] && _memo_project_root "$SESSION_CWD"; then project="$MEMO_PROOT"; fi
     local group="" gid="" conductor=false
     if group_of_set "$session_id"; then
         gid="$GROUP_OF"
@@ -198,16 +180,16 @@ _json_line() {
     fi
     local -a q=()
     local v
-    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid"; do
+    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid" "$project"; do
         _json_str_set "$v"
         q+=("$JSON_STR")
     done
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s}' \
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s,"project":%s,"hooks":%s}' \
         "${q[0]}" "${q[1]}" "${q[2]}" \
         "${q[3]}" "${q[4]}" "${q[5]}" \
         "${q[6]}" "$activity" "${q[7]}" \
         "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "${q[8]}" \
-        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor"
+        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor" "${q[12]}" "$ATTENTION_HOOKED"
 }
 
 # The plain --json is kept for a few seconds and handed to every caller in
@@ -257,6 +239,9 @@ if ((json)) && [[ -z "$only_id$want_state$want_group" ]] && ((!want_done && LIST
     # Built by this same script with the cache off, into a file published
     # by rename, so a reader never sees half an array.
     list_json_tmp="${list_json_cache}.$$"
+    # The build looks up each project's repository and may create this file.
+    # A new entry in the directory would read as a change made meanwhile.
+    [[ -e "$TOWER_WORKTREE_ROOTS_FILE" ]] || : >>"$TOWER_WORKTREE_ROOTS_FILE"
     # Its mtime is the build's start, to the nanosecond: the cache file
     # takes it, and a registry change after it reads newer.
     : >"$list_json_tmp.start" 2>/dev/null || true
