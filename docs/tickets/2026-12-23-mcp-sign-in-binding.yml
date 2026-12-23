@@ -1,0 +1,23 @@
+# MCP サーバーの GitHub 認証を、同意したブラウザに関連付ける。
+# 検証: PYTHONPATH=~/.claude/skills/github-tickets/scripts ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-23-mcp-sign-in-binding.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: mcp-sign-in-binding
+    issue: 244
+    title: MCP サーバーの GitHub 認証を、同意したブラウザでだけ完了できるようにする
+    labels: [kind::bug]
+    body: |
+      ## やること
+      fastmcp の公開済みの脆弱性 CVE-2026-27124(GHSA-rww4-4w9c-7733)を修正する。MCP サーバーが使う fastmcp 2.14 は、GitHub から戻ってきたブラウザが、同意したブラウザと同じかを確かめない。同意の送信と GitHub からの戻りを、同意したブラウザに関連付ける。
+
+      ## 完了条件
+      - [ ] ほかのブラウザで同意した認証の戻りを開くと、403 になり、認可コードを発行しない
+      - [ ] ほかのブラウザで開いた同意の画面の値を送信すると、403 になる
+      - [ ] 1 つのブラウザで始めて終えた認証は、これまでどおり完了する
+      - [ ] 上の 3 つを確かめる試験があり、既存の試験もすべて合格する
+      - [ ] `make update` のあと、認証のない呼び出しが 401 になる
