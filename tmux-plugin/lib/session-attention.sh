@@ -18,18 +18,60 @@
 #   broken          its directory or transcript is gone
 #
 # Only needs_reply and needs_approval need a person.
+#
+# A session Tower started with its hooks says when its state changes (#242),
+# and that answer is used while nothing contradicts it (_hook_attention). The
+# screen and the transcript decide for every other session, and whenever a
+# hook did not arrive. A prompt that waits for approval is always read from
+# the screen: no hook says it was answered.
 
 ATTENTION=""
+# Whether this run of Claude has called a hook at least once.
+ATTENTION_HOOKED=false
 ATTENTION_SHELLS=0
 ATTENTION_AGENTS=0
 
-# Sets ATTENTION, ATTENTION_SHELLS and ATTENTION_AGENTS. Call it bare, not
-# under $(...): the globals are the result.
+# What the hooks last said, into HOOK_ATTENTION, while it can be believed.
+# act is when the transcript last grew: Claude did something then.
+#   working      600 s without a sign of life, the longest a tool may run
+#   needs_reply  until the transcript grows; the 10 s are for what Claude
+#                itself writes when a turn ends
+#   background   the same, and 600 s: a task can end without a word
+#   $1 transcript ("" when unknown)
+HOOK_ATTENTION=""
+_hook_attention() {
+    local now act=0
+    HOOK_ATTENTION=""
+    [[ -n "$HOOK_STATE" ]] || return 0
+    if [[ -n "$1" ]]; then
+        # In a list build only what is already known: no program per row.
+        [[ -z "$TOWER_SNAP_READY" || -n "${TOWER_MEMO["a:$1"]+set}" ]] || return 0
+        _memo_activity "$1" || true
+        act="$MEMO_ACTIVITY"
+        [[ "$act" =~ ^[0-9]+$ ]] || return 0
+    fi
+    printf -v now '%(%s)T' -1 2>/dev/null || now=$(date +%s)
+    case "$HOOK_STATE" in
+        working) ((now - (act > HOOK_TS_S ? act : HOOK_TS_S) <= 600)) || return 0 ;;
+        needs_reply) ((act <= HOOK_TS_S + 10)) || return 0 ;;
+        background) ((act <= HOOK_TS_S + 10 && now - HOOK_TS_S <= 600)) || return 0 ;;
+        *) return 0 ;;
+    esac
+    HOOK_ATTENTION="$HOOK_STATE"
+}
+
+# Sets ATTENTION, ATTENTION_SHELLS, ATTENTION_AGENTS and ATTENTION_HOOKED.
+# Call it bare, not under $(...): the globals are the result.
 #   $1 session id (tower_<id>)   $2 its state from list_all_sessions
 #   $3 (optional) the pane text, for tests; captured when omitted
 session_attention() {
     local session_id="$1" state="$2" text jsonl
-    ATTENTION="" ATTENTION_SHELLS=0 ATTENTION_AGENTS=0
+    ATTENTION="" ATTENTION_SHELLS=0 ATTENTION_AGENTS=0 ATTENTION_HOOKED=false
+    HOOK_STATE=""
+    case "$state" in
+        dormant | dead | lost) ;;
+        *) if hook_state_read "$session_id"; then ATTENTION_HOOKED=true; fi ;;
+    esac
     case "$state" in
         dormant)
             ATTENTION=dormant
@@ -84,7 +126,10 @@ session_attention() {
     if ((PANE_AGENTS > 0)) && [[ -n "$jsonl" ]]; then
         ATTENTION_AGENTS=$(transcript_running_agents "$jsonl")
     fi
+    _hook_attention "$jsonl"
     if ((PANE_WORKING)); then
+        # Whatever the hooks said last: /compact, or a Stop hook that sends
+        # Claude back to work, runs on after the end of a turn.
         ATTENTION=working
         return 0
     fi
@@ -98,7 +143,9 @@ session_attention() {
             return 0
             ;;
     esac
-    if ((ATTENTION_SHELLS > 0 || ATTENTION_AGENTS > 0)); then
+    if [[ -n "$HOOK_ATTENTION" ]]; then
+        ATTENTION="$HOOK_ATTENTION"
+    elif ((ATTENTION_SHELLS > 0 || ATTENTION_AGENTS > 0)); then
         ATTENTION=background
     else
         ATTENTION=needs_reply

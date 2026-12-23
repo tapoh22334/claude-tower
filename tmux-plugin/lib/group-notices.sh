@@ -229,6 +229,7 @@ _typed_notice_settle() {
     box="${PANE_INPUT//[[:space:]]/}"
     [[ -n "$box" ]] || return 2
     [[ "$box" == "$typed" ]] || return 1
+    CLAUDE_TOWER_SENDER=session session_sender_mark "$1" 15
     session_tmux send-keys -t "=${1}:^" Enter 2>/dev/null
 }
 
@@ -281,7 +282,8 @@ group_notices_deliver() {
         fi
     done <<<"$all"
     if [[ -n "$text" ]]; then
-        printf '%s' "$text" | "${TOWER_GROUP_DELIVER%/*}/session-send.sh" "$lead" --text-file - >/dev/null 2>&1 || rc=$?
+        # Said outright: the Navigator starts this too, and nobody typed it.
+        printf '%s' "$text" | CLAUDE_TOWER_SENDER=session "${TOWER_GROUP_DELIVER%/*}/session-send.sh" "$lead" --text-file - >/dev/null 2>&1 || rc=$?
         if ((rc == 3)); then
             NOTICE_TYPED="$text"
             NOTICE_TYPED_TO="$lead"

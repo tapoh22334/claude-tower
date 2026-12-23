@@ -136,6 +136,9 @@ case "$MODE" in
             exit 1
         fi
         handle_success "Marked done: ${SESSION#tower_}" >&2
+        renew=false
+        if ((was_done)); then renew=true; fi
+        session_event "done" "$SESSION" ",\"renew\":$renew"
         # Its group's conductor hears about it (#239), from another process.
         if ((!was_done)); then group_notice_done "$SESSION" "$SUMMARY" || true; fi
         ;;

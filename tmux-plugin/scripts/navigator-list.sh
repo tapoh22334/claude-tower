@@ -20,6 +20,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ownership check inert and the old unguarded behaviour in place.
 TOWER_NAV_PANE="${TMUX_PANE:-}"
 export TOWER_NAV_PANE
+# A person is at these keys, whatever started the Navigator: a prompt sent
+# from here is theirs (#242). session_tmux keeps this out of the sessions.
+export CLAUDE_TOWER_SENDER=owner
+unset CLAUDE_TOWER_SESSION_ID
 
 source "$SCRIPT_DIR/../lib/common.sh"
 

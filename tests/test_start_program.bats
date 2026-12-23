@@ -8,6 +8,9 @@ load 'test_helper'
 
 setup() {
     setup_test_env
+    # These are about finding the program; test_session_events.bats has the
+    # --settings that goes after it.
+    export CLAUDE_TOWER_HOOKS=0
     export FAKE_HOME="$BATS_TEST_TMPDIR/home"
     mkdir -p "$FAKE_HOME/.local/bin" "$BATS_TEST_TMPDIR/work"
     printf '#!/usr/bin/env bash\n' >"$FAKE_HOME/.local/bin/claude"
