@@ -2,14 +2,14 @@
 id: tower-navigator
 kind: artifact
 artifact: tool
-title: "Claude Code のセッションの一覧と切り替えの画面 Tower"
+title: "Tower(Claude Code のセッションの一覧と切り替えの画面)"
 activity: implementation
 status: active
 date: 2026-12-23
 url: https://github.com/tapoh22334/claude-tower
 catalog: app
 does: "複数の Claude Code のセッションから、返事を待っているものを見つけて切り替えられる"
-use: "tmux で `prefix + t` を押すと、一覧と切り替えの画面が開く。端末に一覧だけを出すときは `tower list` を実行する。セッションの中では「全セッションの名前を付け直して」のように頼む"
+use: "tmux で `prefix + t` を押すと、一覧と切り替えの画面が開く。端末に一覧だけを出すときは `tower list` を実行する。Claude のセッションでは「全セッションの名前を付け直して」のように頼む"
 sample: https://github.com/tapoh22334/claude-tower#readme
 checked: 2026-12-23
 note: "tmux と Claude Code が要る。開発中のため、操作が変わることがある"

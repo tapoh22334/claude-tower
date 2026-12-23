@@ -2,14 +2,14 @@
 id: tower-mcp-server
 kind: artifact
 artifact: tool
-title: "Claude アプリから Tower を操作する MCP のサーバー"
+title: "Tower の MCP サーバー(Claude アプリからの操作)"
 activity: implementation
 status: active
 date: 2026-12-23
 url: https://github.com/tapoh22334/claude-tower/blob/main/mcp-server/tower_mcp.py
 catalog: tool
 does: "スマートフォンの Claude アプリから、自宅のセッションの状態を聞き、指示を送れる"
-use: "Claude アプリで「止まっているセッションはある?」「○○のセッションに続けてと伝えて」のように頼む"
+use: "スマートフォンの Claude アプリに「止まっているセッションはある?」「○○のセッションに続けてと伝えて」のように頼む"
 sample: https://github.com/tapoh22334/claude-tower#from-the-claude-app
 checked: 2026-12-23
 note: "使えるのは、サーバーを常駐させ、Claude のコネクターに登録したアカウントだけである"
