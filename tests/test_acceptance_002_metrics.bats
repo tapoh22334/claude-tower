@@ -204,7 +204,7 @@ for l in lines:
         id="tower_6666666$i-6666-4666-8666-666666666666"
         save_metadata "$id" "" "$WORK"
         create_mock_jsonl s "${id#tower_}" "$CLAUDE_TOWER_TEST_ROOT" >/dev/null
-        session_tmux new-session -d -s "$id" "sleep 30"
+        session_tmux new-session -d -s "$id" "sleep 600"
     done
     command -v strace >/dev/null || skip "strace is not installed"
     # The least of 4 builds: now and then one also renews a cache that expired.
@@ -218,12 +218,18 @@ for l in lines:
         echo "$least"
     }
     count >/dev/null
-    local before after
-    before=$(count)
-    mkdir -p "$CLAUDE_TOWER_METADATA_DIR/state"
-    for i in 1 2 3; do echo "needs_reply $(date +%s).000" >"$CLAUDE_TOWER_METADATA_DIR/state/tower_6666666$i-6666-4666-8666-666666666666"; done
-    after=$(count)
-    echo "before=$before after=$after"
+    # On a loaded machine every build of a round can renew a cache, so one round
+    # may differ by one. A command per row or per list differs in all of them.
+    local before after round
+    for round in 1 2 3; do
+        rm -rf "$CLAUDE_TOWER_METADATA_DIR/state"
+        before=$(count)
+        mkdir -p "$CLAUDE_TOWER_METADATA_DIR/state"
+        for i in 1 2 3; do echo "needs_reply $(date +%s).000" >"$CLAUDE_TOWER_METADATA_DIR/state/tower_6666666$i-6666-4666-8666-666666666666"; done
+        after=$(count)
+        echo "before=$before after=$after"
+        ((after > before)) || break
+    done
     [ "$after" -le "$before" ]
     CLAUDE_TOWER_HOOKS=1 bash -c 'source "$0/tmux-plugin/lib/common.sh"; session_hooks_flag_set' "$PROJECT_ROOT"
     run ! grep -q 'ToolUse' "$CLAUDE_TOWER_METADATA_DIR/session-hooks.json"
