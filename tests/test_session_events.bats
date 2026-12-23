@@ -55,6 +55,7 @@ prompt_json() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit",
 # Claude Code hands the JSON over a socket, and /dev/stdin cannot be opened
 # when it is one: read that way, every payload was empty.
 @test "hook: the input can come over a socket" {
+    command -v python3 >/dev/null || skip "python3 is not installed"
     : >"$CLAUDE_TOWER_METADATA_DIR/$ID.meta"
     CLAUDE_TOWER_SESSION_ID="$ID" python3 - "$HOOK" <<'PY'
 import socket, subprocess, sys
@@ -180,6 +181,7 @@ PY
 }
 
 @test "events: a project path with quotes and control characters stays valid JSON" {
+    command -v python3 >/dev/null || skip "python3 is not installed"
     event_log "$ID" created tower "" $'/a "b"\\c\td'
     log | python3 -c 'import json,sys; assert json.loads(sys.stdin.read())["project"] == "/a \"b\"\\c\td"'
 }
@@ -217,6 +219,7 @@ PY
 }
 
 @test "hooks: the settings file names each hook's receiver and this Tower's own registry" {
+    command -v python3 >/dev/null || skip "python3 is not installed"
     CLAUDE_TOWER_PROGRAM=claude
     _run_flag() { env CLAUDE_TOWER_PROGRAM="$1" bash -c 'source "$0/tmux-plugin/lib/common.sh"; session_hooks_flag_set; printf "%s" "$HOOKS_FLAG"' "$PROJECT_ROOT"; }
     run _run_flag claude

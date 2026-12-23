@@ -29,8 +29,14 @@ hook() {
 }
 prompt() { hook prompt "{\"session_id\":\"$UUID\",\"prompt\":\"$1\"}"; }
 log() { cat "$CLAUDE_TOWER_METADATA_DIR"/events/events-*.jsonl 2>/dev/null; }
-field() { log | python3 -c 'import json,sys
-print(" ".join(str(json.loads(l).get(sys.argv[1], "-")) for l in sys.stdin))' "$1"; }
+# The key's value on each line, "-" where it is absent. The Docker image has no python3 or jq.
+field() {
+    local line out=""
+    while IFS= read -r line; do
+        [[ "$line" =~ \"$1\":\"?([^\",}]*) ]] && out+=" ${BASH_REMATCH[1]}" || out+=" -"
+    done < <(log)
+    echo "${out# }"
+}
 
 # start PROGRAM: what Tower does with tmux to start a session with it.
 start() {
@@ -63,6 +69,7 @@ start() {
 }
 
 @test "記録は 1 行 512 バイト以下の JSON で、指示・要約・名前を含まず、24 か月より古い月は消える" {
+    command -v python3 >/dev/null || skip "python3 is not installed"
     mkdir -p "$CLAUDE_TOWER_METADATA_DIR/events"
     local old kept
     old="events-$(date -d "$(date +%Y-%m-01) -26 months" +%Y-%m).jsonl"
@@ -240,8 +247,8 @@ for l in lines:
     "$SCRIPTS/session-done.sh" --summary three --session "$ID" >/dev/null 2>&1
     delete_session "$ID" force >/dev/null
     [ "$(field ev)" = "created done done undone done removed" ]
-    [ "$(field renew)" = "- False True - False -" ]
-    [ "$(field done)" = "- - - - - True" ]
+    [ "$(field renew)" = "- false true - false -" ]
+    [ "$(field done)" = "- - - - - true" ]
     [ "$(field project | tr ' ' '\n' | sort -u)" = "$(cd "$WORK" && pwd -P)" ]
     [[ "$(field created)" == "- 20"* ]]
     [ "$(grep -c 'Marked done' "$CLAUDE_TOWER_METADATA_DIR/tower.log")" -eq 3 ]
