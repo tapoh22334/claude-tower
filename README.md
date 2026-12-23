@@ -282,6 +282,23 @@ conductor does with that is up to the session.
 `tower` lives at `tmux-plugin/scripts/tower.sh` (`make install` links it onto PATH). Removing a session only drops
 Tower's registry entry — the transcript survives, so `a` can re-add it.
 
+### From the Claude app
+
+`mcp-server/` is an MCP server that offers Tower to a remote client, such as the
+Claude app on a phone. Once it runs and is registered as a connector in Claude,
+you ask in your own words, and Claude calls Tower's tools. An example:
+
+```
+You:    Is any session waiting for me?
+Claude: Two are. "release lead" ended its turn and asks which date to use.
+        "hook cleanup" shows a permission prompt for a file edit.
+You:    Tell the release lead to use Friday.
+Claude: Sent to "release lead". It is working again.
+```
+
+The settings and the sign-in are described at the top of
+`mcp-server/tower_mcp.py`, and the systemd unit is `mcp-server/tower-mcp.service`.
+
 ## Configuration
 
 ```bash
