@@ -1031,16 +1031,29 @@ class AllowGitHubIds(Middleware):
         return await call_next(context)
 
 
+SIGN_IN_COOKIE = "TOWER_MCP_SIGN_IN"
+OTHER_BROWSER = "This sign-in was not approved in this browser. Start again from Claude."
+
+
 def _claude_only_github_provider(**kwargs):
-    """GitHubProvider that registers and authorizes claude.ai's redirect URIs only (#180).
+    """GitHubProvider for claude.ai's redirect URIs only, one browser per sign-in.
+
+    Redirect URIs (#180):
 
     allowed_client_redirect_uris is not enough in fastmcp 2.14: /register
     stores any redirect_uris, and /authorize falls back to accepting any URI
     the client registered itself. A client registered with an attacker's URI
     could then take the owner's token with one consent click.
+
+    One browser: fastmcp 2.14 looks a sign-in up by its transaction id alone,
+    so one that somebody else started and approved could be finished by the
+    owner's browser, which hands the owner's access to the other side. Here
+    the consent form and the return from GitHub both need a cookie that this
+    browser got for this very sign-in.
     """
     from fastmcp.server.auth.providers.github import GitHubProvider
     from mcp.server.auth.provider import RegistrationError
+    from starlette.responses import PlainTextResponse
 
     allowed = {str(u) for u in CLAUDE_REDIRECT_URIS}
 
@@ -1063,6 +1076,40 @@ def _claude_only_github_provider(**kwargs):
             if client is None or not _only_claude(client.redirect_uris):
                 return None
             return client
+
+        def _decode_list_cookie(self, request, base_name):
+            # Every sign-in asks: a remembered approval would skip the consent
+            # page, for a sign-in started by anyone who knows the client id,
+            # and a remembered denial would lock the owner out for a year.
+            if base_name in ("MCP_APPROVED_CLIENTS", "MCP_DENIED_CLIENTS"):
+                return []
+            # Only the exact __Host- name counts, as any site under the same
+            # domain can set the others: the plain name, which fastmcp also
+            # reads, and lookalikes that starlette's strip() turns into it.
+            name = self._cookie_name(base_name)
+            sent = [c.split("=", 1)[0] for h in request.headers.getlist("cookie") for c in h.split(";")]
+            if [n.strip(" ") for n in sent if n.strip() == name] != [name] or not request.cookies.get(name):
+                return []
+            return super()._decode_list_cookie(request, base_name)
+
+        async def _submit_consent(self, request):
+            form = await request.form()  # cached by starlette; super() reads it again
+            if str(form.get("csrf_token", "")) not in self._decode_list_cookie(request, "MCP_CONSENT_STATE"):
+                return PlainTextResponse(OTHER_BROWSER, status_code=403)
+            response = await super()._submit_consent(request)
+            if form.get("action") == "approve" and response.status_code == 302:
+                txn_id = str(form.get("txn_id", ""))
+                self._set_list_cookie(response, SIGN_IN_COOKIE, self._encode_list_cookie([txn_id]), max_age=15 * 60)
+            return response
+
+        async def _handle_idp_callback(self, request):
+            # GitHub's own refusal (error=...) carries no access; let it be shown.
+            # An empty error= is none to fastmcp, which goes on to sign in.
+            if not request.query_params.get("error"):
+                state = request.query_params.get("state", "")
+                if state not in self._decode_list_cookie(request, SIGN_IN_COOKIE):
+                    return PlainTextResponse(OTHER_BROWSER, status_code=403)
+            return await super()._handle_idp_callback(request)
 
     return ClaudeOnlyGitHubProvider(allowed_client_redirect_uris=CLAUDE_REDIRECT_URIS, **kwargs)
 
