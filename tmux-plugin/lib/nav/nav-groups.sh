@@ -214,7 +214,7 @@ _group_project_row() {
     _str_display_width_set "$NAV_PLAIN"
     local room=$((NAV_GROUP_W - STR_DISPLAY_W - 6))
     if ((room < 2)); then return 0; fi
-    _truncate_display_set "$NAV_DIR_PLACE" "$room"
+    _fit_place_into "$room"
     _plain_set "$TRUNCATED"
     NAV_GROUP_ROW+=" ${NAV_C_DIM}${NAV_PLAIN}${NAV_C_NORMAL}"
 }

@@ -201,6 +201,21 @@ _stub_build() {
     [ "$NAV_STRIPPED" = "  alpha" ]
 }
 
+@test "group view: a long place is cut from the front, so two of them still differ" {
+    _nav
+    local base="$BATS_TEST_TMPDIR/customer-projects-of-the-year" one
+    mkdir -p "$base/client-a/app" "$base/client-b/app"
+    NAV_GROUP_W=36
+    CANON_DIRS=("$base/client-a/app" "$base/client-b/app")
+    _group_project_row "$base/client-a/app"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    one="$NAV_STRIPPED"
+    [ "$one" = "  app …/client-a" ]
+    _group_project_row "$base/client-b/app"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    [ "$NAV_STRIPPED" = "  app …/client-b" ]
+}
+
 @test "build: _project_member_count counts only session rows of that group" {
     _nav
     SESSION_IDS=(dir:/p/one tower_a tower_b dir:/p/two)

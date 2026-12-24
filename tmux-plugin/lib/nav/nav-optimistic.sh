@@ -170,6 +170,8 @@ _remember_session_row() {
                 break
             fi
         done
+        # A listed project with the same name gets its own place (~/working)
+        # from the rebuild that follows; here only the new header has one.
         new_ids+=("$(_project_row_id "$dir")")
         new_disp+=("$(_compose_group_header "$dir" 0 "${SESSION_DIRS[@]+"${SESSION_DIRS[@]}"}")")
         new_dirs+=("$dir")

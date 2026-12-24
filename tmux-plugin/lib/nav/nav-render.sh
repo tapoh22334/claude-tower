@@ -218,6 +218,20 @@ _same_name_place_into() {
     done
 }
 
+# Cut NAV_DIR_PLACE to $1 cells into TRUNCATED, from the front and by whole
+# directories (…/client-a): the end is what differs between two long places.
+_fit_place_into() {
+    local p="$NAV_DIR_PLACE" cut=0
+    _str_display_width_set "$p"
+    while ((STR_DISPLAY_W > $1)) && [[ "$p" == */* ]]; do
+        p="${p#*/}"
+        cut=1
+        _str_display_width_set "…/$p"
+    done
+    if ((cut)); then p="…/$p"; fi
+    _truncate_display_set "$p" "$1"
+}
+
 # The group header row text for project dir $1 with $2 unmanaged claude
 # processes. $3... are the listed project dirs, for telling same-named ones
 # apart (_same_name_place_into). The project name is the one thing that must
@@ -255,7 +269,7 @@ _compose_group_header() {
     _same_name_place_into "$d" "${@:3}"
     # Out of the rule's cells, so the row stays as wide as the others.
     if [[ -n "$NAV_DIR_PLACE" ]] && ((rule_w > 2)); then
-        _truncate_display_set "$NAV_DIR_PLACE" $((rule_w - 1))
+        _fit_place_into $((rule_w - 1))
         header+=" ${NAV_C_DIM}${TRUNCATED}${NAV_C_NORMAL}"
         _str_display_width_set "$TRUNCATED"
         rule_w=$((rule_w - STR_DISPLAY_W - 1))
