@@ -2,13 +2,13 @@
 id: mcp-sign-in-one-browser
 kind: decision
 title: MCP サーバーの認証を同意したブラウザに関連付ける処理を、fastmcp を更新せずに Tower の側に置く
-activity: implementation
 date: 2026-12-23
 scope: design
 decided_by: session
 reversibility: easy
 based_on: []
 sources: [https://github.com/tapoh22334/claude-tower/issues/244, https://github.com/advisories/GHSA-rww4-4w9c-7733]
+means_for: mcp-sign-in-owner-release
 ---
 fastmcp 2.14 は、GitHub から戻ってきたブラウザが、同意したブラウザと同じかを確かめない。公開済みの脆弱性 CVE-2026-27124 である。
 修正は fastmcp 3.2.0 にある。Tower は、`GitHubProvider` を継承したクラスで、同意の送信と GitHub からの戻りを cookie と照合する。

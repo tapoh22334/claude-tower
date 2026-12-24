@@ -2,6 +2,7 @@
 id: child-reports-before-done
 kind: question
 title: 子の完了は、今どのように指揮者へ伝わっているか
+themes: [child-report-practice]
 parent: groups-conductor
 activity: research
 status: answered

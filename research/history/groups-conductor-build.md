@@ -3,6 +3,7 @@ id: groups-conductor-build
 kind: question
 form: goal
 title: グループの記録・完了の知らせ・グループ単位の並べ方が Tower で動いている
+themes: [group-records-and-notices]
 means_for: groups-conductor
 activity: implementation
 status: active

@@ -2,12 +2,14 @@
 id: safe-close-keeps-done-mark
 kind: decision
 title: 完了の印のあるセッションに届いた /safe-close では、印を解除しない
+themes: [session-state-detection]
 date: 2026-12-17
 scope: design
 decided_by: session
 reversibility: easy
 based_on: []
 sources: [https://github.com/tapoh22334/claude-tower/issues/232, https://github.com/tapoh22334/claude-tower/issues/233]
+activity: implementation
 ---
 完了の印(#186)は、印のあとにセッションへ届いた入力を新しい作業とみなし、解除する。full-auto のセッションは safe-close を自分で実行し、印を付ける。
 そのあとで利用者が `/safe-close` を送ると、印が解除されていた。2 回目の safe-close は残る作業がないと判断し、印を付け直さない。一度も開いていない

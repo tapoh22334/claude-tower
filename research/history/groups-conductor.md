@@ -3,6 +3,7 @@ id: groups-conductor
 kind: question
 form: goal
 title: 利用者がまとまりごとに 1 人の指揮者だけに話せば作業が進む
+themes: [one-conductor-per-group]
 activity: strategy
 status: active
 date: 2026-12-22
