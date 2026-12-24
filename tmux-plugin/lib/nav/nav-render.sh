@@ -197,9 +197,48 @@ _strip_ansi_into() {
     NAV_STRIPPED="$out$s"
 }
 
+# Where project dir $1 is, when another of the dirs $2... has the same name:
+# its parent directory, home as ~, into NAV_DIR_PLACE ("" when the name is
+# unique). Two clones of one repository (~/compute, ~/working/compute) are two
+# projects, and with the name alone their rows look like one listed twice.
+NAV_DIR_PLACE=""
+_same_name_place_into() {
+    local d="${1%/}" other name
+    NAV_DIR_PLACE=""
+    name="${d##*/}"
+    [[ -n "$name" ]] || return 0
+    shift
+    for other in "$@"; do
+        other="${other%/}"
+        [[ "${other##*/}" == "$name" && "$other" != "$d" ]] || continue
+        NAV_DIR_PLACE="${d%/*}"
+        if [[ -z "$NAV_DIR_PLACE" ]]; then
+            NAV_DIR_PLACE="/"
+        elif [[ "$NAV_DIR_PLACE" == "$HOME" || "$NAV_DIR_PLACE" == "$HOME"/* ]]; then
+            NAV_DIR_PLACE="~${NAV_DIR_PLACE#"$HOME"}"
+        fi
+        return 0
+    done
+}
+
+# Cut NAV_DIR_PLACE to $1 cells into TRUNCATED, from the front and by whole
+# directories (…/client-a): the end is what differs between two long places.
+_fit_place_into() {
+    local p="$NAV_DIR_PLACE" cut=0
+    _str_display_width_set "$p"
+    while ((STR_DISPLAY_W > $1)) && [[ "$p" == */* ]]; do
+        p="${p#*/}"
+        cut=1
+        _str_display_width_set "…/$p"
+    done
+    if ((cut)); then p="…/$p"; fi
+    _truncate_display_set "$p" "$1"
+}
+
 # The group header row text for project dir $1 with $2 unmanaged claude
-# processes. The project name is the one thing that must be findable at a
-# glance, so it gets the strongest treatment on screen: bold cyan against dim
+# processes. $3... are the listed project dirs, for telling same-named ones
+# apart (_same_name_place_into). The project name is the one thing that must
+# be findable at a glance, so it gets the strongest treatment on screen: bold cyan against dim
 # rows, with a rule running out to the capped content width (not the raw
 # terminal, so a wide screen doesn't draw a rule clear across the display).
 _compose_group_header() {
@@ -230,6 +269,14 @@ _compose_group_header() {
     rule_w=$((NAV_CONTENT_W - STR_DISPLAY_W - 4))
     if ((extern > 0)); then rule_w=$((rule_w - 3)); fi
     if ((gone)); then rule_w=$((rule_w - 2)); fi
+    _same_name_place_into "$d" "${@:3}"
+    # Out of the rule's cells, so the row stays as wide as the others.
+    if [[ -n "$NAV_DIR_PLACE" ]] && ((rule_w > 2)); then
+        _fit_place_into $((rule_w - 1))
+        header+=" ${NAV_C_DIM}${TRUNCATED}${NAV_C_NORMAL}"
+        _str_display_width_set "$TRUNCATED"
+        rule_w=$((rule_w - STR_DISPLAY_W - 1))
+    fi
     if ((rule_w > 0)); then
         local rule="" k
         for ((k = 0; k < rule_w; k++)); do rule+="─"; done

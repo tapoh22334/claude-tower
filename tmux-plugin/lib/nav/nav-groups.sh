@@ -209,6 +209,14 @@ _group_project_row() {
     _truncate_display_set "$name" $((NAV_GROUP_W - 5))
     _plain_set "$TRUNCATED"
     NAV_GROUP_ROW="  ${NAV_C_EXTERNAL}${NAV_PLAIN}${NAV_C_NORMAL}${mark}"
+    _same_name_place_into "$d" "${CANON_DIRS[@]+"${CANON_DIRS[@]}"}"
+    [[ -n "$NAV_DIR_PLACE" ]] || return 0
+    _str_display_width_set "$NAV_PLAIN"
+    local room=$((NAV_GROUP_W - STR_DISPLAY_W - 6))
+    if ((room < 2)); then return 0; fi
+    _fit_place_into "$room"
+    _plain_set "$TRUNCATED"
+    NAV_GROUP_ROW+=" ${NAV_C_DIM}${NAV_PLAIN}${NAV_C_NORMAL}"
 }
 
 # Append one row to the arrays: id, display, dir, group, heading (1 or "").

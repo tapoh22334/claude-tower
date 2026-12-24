@@ -410,7 +410,7 @@ build_session_list() {
         d="${dirs_seen[$i]}"
 
         tower_capture extern count_unregistered_processes_in_dir "$d" "$live_procs"
-        tower_capture header _compose_group_header "$d" "$extern"
+        tower_capture header _compose_group_header "$d" "$extern" "${dirs_seen[@]}"
 
         # The header row first.
         tower_capture key _project_row_id "$d"
