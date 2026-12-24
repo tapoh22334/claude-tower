@@ -225,7 +225,7 @@ _run_nav() {
     [ "$lines" -le 12 ]
 }
 
-@test "render_list: hidden count in +N more counts sessions, not header lines" {
+@test "render_list: hidden count in +N below counts sessions, not header lines" {
     _run_nav '
         export TOWER_TERM_LINES=10 TOWER_TERM_COLS=80
         tput() { case "$1" in ed) printf "" ;; *) command tput "$@" 2>/dev/null ;; esac; }
@@ -241,10 +241,9 @@ _run_nav() {
         render_list 0
     '
     [ "$status" -eq 0 ]
-    [[ "$output" == *"more"* ]]
     # 10-line terminal: budget 6 body lines -> 5 shown -> at most 3 session
     # rows visible -> at least 17 hidden sessions reported
-    [[ "$output" =~ \+1[7-9]\ more ]]
+    [[ "$output" =~ \+1[7-9]\ below ]]
 }
 
 @test "navigator-list.sh: c copies and f jumps" {

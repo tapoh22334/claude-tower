@@ -1,0 +1,178 @@
+{
+  "id": "2026-12-24-nav-scroll-project-view",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/83",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "fix",
+    "traits": {
+      "heavy": false,
+      "minor": false,
+      "ui": true,
+      "presented": true,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": true,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼:「navigatorをスクロール対応させる/full-auto」。観測(origin/main e1e259b):nav-render.sh の render_list は、描画の開始位置を選択に追従させる処理(nav-groups.sh の _scroll_window)を NAV_LAID_OUT(グループ表示)のときだけ呼ぶ。既定のプロジェクト表示では常に top=0 で、カーソルが画面外の行に移ると選択行が見えず、隠れた行は下に「+N more」とだけ出る。未完了の Issue #83 の内容と同じである。直すのは、#239 で作ったグループ表示のスクロールを、プロジェクト表示にも適用することである。heavy は false:新しい画面・キー・コマンドは増えず、見せ方は既にある型(上端に見出しを残す・above/below の件数)をそのまま使う。成果物の種類は app-screen(端末の UI)。installed は true:~/.tmux/plugins/claude-tower のチェックアウトを make update で更新しないと利用者に届かない。autonomous は false:research-team は使わない。"
+  },
+  "inputs": [
+    "request"
+  ],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "既存の #83 が同じ症状を扱うため、それを使う。worktree を origin/main から作り、共有のチェックアウトを使わない(実行済み)"
+    },
+    {
+      "part": "systematic-debugging",
+      "why": "#83 の症状を、画面より長いプロジェクト表示の一覧で再現し、グループ表示では起きないことと比べて、追従の処理が NAV_LAID_OUT の条件の中にだけあることを原因として確かめる。プロジェクト表示では cur_line と NAV_ROW_HEAD が設定されないことも原因に含める。結論は #83 にコメントする(ja-review と stamp を通す)"
+    },
+    {
+      "part": "tdd-change",
+      "why": "#83 の完了条件 3 つ(どのキーで動かしても選択行が見える・上下の隠れた行が分かる・フレームが端末の高さを超えない)を、プロジェクト表示の RED のテストにしてから render_list を直す。j/k/g/G/n/N は、実際の Navigator の list ループを隔離した tmux で動かして確かめる。グループ表示の既存のテストが通り続けることも確かめる。グループが 0 件のときと、グループがあるがプロジェクト表示のときの両方で確かめる(REQ-011-024)。「+N more」を期待する既存のテストは、表記が above/below に変わるため、理由を書いて期待値を直す"
+    },
+    {
+      "part": "code-review",
+      "why": "CLAUDE.md が名指しする tower-reviewer の指示(.claude/agents/tower-reviewer.md)で差分を見る。フレームの高さ・配列のサブシェル・キャッシュの差し替え後の位置を確かめる"
+    },
+    {
+      "part": "screen-review",
+      "why": "実際の tmux の画面を、上端・途中・下端と狭い幅で撮り、design-lenses の画面の段で見る。対象は app-screen。見本には、実際の一覧の規模(複数のプロジェクト・長い題)を使う。結果は #83 のコメントに置く",
+      "depth": "standard",
+      "depth_reason": "順 3:画面の状態を足す(途中の位置・上端に残る見出し・above/below の件数)。画面の構成と操作の型は変えない"
+    },
+    {
+      "part": "ship",
+      "why": "議論のグラフに残す判断があるかを判定し、あれば PR に含める。make test に入らない tests/e2e と tests/integration も手元で実行する。変更前の baseline と比べて失敗を分ける。PR の本文は ja-review を通して stamp し、gh-ci-wait で CI の完了を確かめてからマージする。#83 には、何を・なぜ直したかのコメントを書く(ja-review と stamp を通す)。閉じるのは PR の Closes。PR の本文には、完了条件ごとに確かめた試験と結果、compose.py notice の出力を書く"
+    },
+    {
+      "part": "deploy",
+      "why": "マージのあと make -C ~/.tmux/plugins/claude-tower update で利用者の環境を更新する。Navigator は再起動で閉じるため、完了の報告で伝える。更新後のチェックアウトに修正があることを確かめる。tower-mcp も再起動し、未反映だった #250 と #256 も同時に入る"
+    },
+    {
+      "part": "safe-close",
+      "why": "台帳・worktree・枝・作業データを片付け、Tower でこのセッションを完了にする。完了の報告の先頭に、「スクロール対応」の読み方とホイールの扱いを暫定の判断として書く"
+    }
+  ],
+  "skipped": [],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く"
+  },
+  "loops": [
+    {
+      "name": "systematic-debugging",
+      "parts": [
+        "systematic-debugging"
+      ],
+      "what": "原因の仮説を立てて確かめることを繰り返す",
+      "max": 3,
+      "count": 0
+    },
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "screen-review",
+      "parts": [
+        "screen-review"
+      ],
+      "what": "画面のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "依頼の「スクロール対応」は、画面に収まらない一覧で選択行に表示が追従することと読む(#83)",
+      "origin": "session",
+      "source": "Issue #83 と nav-render.sh の観測"
+    },
+    {
+      "text": "tmux の mouse は off のままにし、ホイール専用の処理は足さない。mouse を on にすると、端末での文字の選択とコピーの操作が変わるためである。代替画面でホイールを矢印キーに変える端末では、矢印キーとして一覧に届く",
+      "origin": "session",
+      "source": "tmux の設定の観測(3 つのサーバーとも mouse off)と nav-loop.sh の矢印キーの処理"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "tdd-change の why が、+N more を期待する既存のテストに触れていない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "cur_line と NAV_ROW_HEAD がプロジェクト表示で設定されないことに触れていない",
+            "severity": "note",
+            "resolution": "systematic-debugging の why に書いた"
+          },
+          {
+            "claim": "REQ-011-024 との関係がない",
+            "severity": "note",
+            "resolution": "グループの有無の両方で確かめると why に書いた"
+          },
+          {
+            "claim": "ホイールの対応と読む余地があることを報告に書くとしていない",
+            "severity": "note",
+            "resolution": "safe-close の why に書いた。ホイールの変換は端末しだいで未確認であることも書く"
+          },
+          {
+            "claim": "ship の why に notice の出力と完了条件ごとの結果がない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "Issue のコメントの ja-review と screen-review の置き場がない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "screen-review に実際のデータの規模がない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "deploy の影響の記載が足りない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "#83 のラベルと Status が空",
+            "severity": "note",
+            "resolution": "着手のコメントと合わせて補う"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass",
+    "at_pass": {
+      "at": "2026-12-24T22:39:40+09:00",
+      "head": "e1e259b328e8121fb91fc6c11483ddf6bd160470",
+      "base": "origin/main",
+      "changed": []
+    }
+  }
+}

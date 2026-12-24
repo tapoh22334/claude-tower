@@ -42,6 +42,9 @@ readonly NAV_MAX_WIDTH="${TOWER_LIST_MAX_WIDTH:-80}"
 # the content simply overflows the pane rather than collapsing to nothing.
 readonly NAV_MIN_WIDTH="${TOWER_LIST_MIN_WIDTH:-50}"
 
+# The key list in the footer; NAV_GROUP_KEYS once there are groups.
+readonly NAV_KEYS="j/k:nav ↵:open Tab:filter /:find f:jump a:add c:copy D:del t:tile ?:help :cmd"
+
 # Terminal geometry, in one place.
 #
 # tput needs a controlling terminal. Without one it answers from $TERM, or not
@@ -396,7 +399,7 @@ render_list() {
     elif ((NAV_HAVE_GROUPS)); then
         footer_line="${NAV_C_DIM}${NAV_GROUP_KEYS}${NAV_C_NORMAL}"
     else
-        footer_line="${NAV_C_DIM}j/k:nav ↵:open Tab:filter /:find f:jump a:add c:copy D:del t:tile ?:help :cmd${NAV_C_NORMAL}"
+        footer_line="${NAV_C_DIM}${NAV_KEYS}${NAV_C_NORMAL}"
     fi
 
     # Row budget for the body (session rows + group headers + separator).
@@ -413,10 +416,15 @@ render_list() {
     fi
     _wrapped_rows_into "$footer_line" "$cols"
     footer_rows=$NAV_WRAPPED_ROWS
-    if ((NAV_LAID_OUT)) && [[ "$footer_line" != *j/k:nav* ]]; then
+    if [[ "$footer_line" != *j/k:nav* ]]; then
         # A one-line message must not move the rows: the blank lines between
-        # groups would come and go with it.
-        _wrapped_rows_into "$NAV_GROUP_KEYS" "$cols"
+        # groups would come and go with it, and a list scrolled to its end
+        # would shift by a row.
+        if ((NAV_HAVE_GROUPS)); then
+            _wrapped_rows_into "$NAV_GROUP_KEYS" "$cols"
+        else
+            _wrapped_rows_into "$NAV_KEYS" "$cols"
+        fi
         if ((NAV_WRAPPED_ROWS > footer_rows)); then footer_rows=$NAV_WRAPPED_ROWS; fi
     fi
     max_lines=$((term_height - 2 - header_rows - footer_rows))
@@ -438,7 +446,7 @@ render_list() {
         output+="${NAV_C_DIM}(nothing here — Tab for the next tab)${NAV_C_NORMAL}${eol}\n"
     else
         # Compose body lines first (group headers, separator, session rows)
-        # so the height budget and "+N more" stay exact with headers in
+        # so the height budget and the hidden counts stay exact with headers in
         # the mix. body_idx maps each line to its session index (-1 = not
         # a session row).
         local spin_frame="${SPINNER_FRAMES[$((SPIN_TICK % ${#SPINNER_FRAMES[@]}))]}"
@@ -476,7 +484,6 @@ render_list() {
                 fi
                 row="$display"
                 if [[ $i -eq $selected_index ]]; then
-                    cur_line=${#body_lines[@]}
                     _strip_ansi_into "$display"
                     row="${NAV_C_SELECTED}${NAV_STRIPPED}${NAV_C_NORMAL}"
                 fi
@@ -499,6 +506,7 @@ render_list() {
                 _jump_fit "$row" "$jump_budget"
                 row="$NAV_JUMP_FIT"
             fi
+            ((i == selected_index)) && cur_line=${#body_lines[@]}
             body_lines+=("${NAV_JUMP_CELL}${row}")
             body_idx+=("$i")
         done
@@ -521,20 +529,27 @@ render_list() {
         local total=${#body_lines[@]}
         local shown=$total top=0 pin=-1
         if [[ $total -gt $max_lines ]]; then
-            shown=$((max_lines - 1))   # keep one row for "+N more"
+            shown=$((max_lines - 1)) # keep one row for "+N above, +N below"
             [[ $shown -lt 1 ]] && shown=1
-            if ((NAV_LAID_OUT)); then
-                local head=-1
-                NAV_LINE_HEAD=()
-                for ((n = 0; n < total; n++)); do
-                    i=${body_idx[$n]}
-                    if ((i == -1)); then head=-1; elif ((i >= 0)) && [[ -n "${NAV_ROW_HEAD[$i]}" ]]; then head=$n; fi
-                    NAV_LINE_HEAD[n]=$head
-                done
-                _scroll_window "$total" "$shown" "$cur_line"
-                top=$NAV_SCROLL_TOP
-                pin=$NAV_SCROLL_PIN
-            fi
+            # The heading a row is under: its group's, or its project's.
+            local head=-1
+            NAV_LINE_HEAD=()
+            for ((n = 0; n < total; n++)); do
+                i=${body_idx[$n]}
+                if ((i == -1)); then
+                    head=-1
+                elif ((i >= 0)); then
+                    if ((NAV_LAID_OUT)); then
+                        [[ -n "${NAV_ROW_HEAD[$i]}" ]] && head=$n
+                    elif _row_is_project "${SESSION_IDS[$i]}"; then
+                        head=$n
+                    fi
+                fi
+                NAV_LINE_HEAD[n]=$head
+            done
+            _scroll_window "$total" "$shown" "$cur_line"
+            top=$NAV_SCROLL_TOP
+            pin=$NAV_SCROLL_PIN
         fi
         for ((n = top; n < top + shown; n++)); do
             if ((n == top && pin >= 0)); then
@@ -550,16 +565,13 @@ render_list() {
                 if ((n >= top && n < top + shown && !(n == top && pin >= 0))) || ((n == pin)); then continue; fi
                 i=${body_idx[$n]}
                 ((i >= 0)) || continue
-                # Headings and project rows are no sessions there.
-                if ((NAV_LAID_OUT)) && ! nav_id_is_session "${SESSION_IDS[$i]}"; then continue; fi
+                # Headings and project rows are no sessions.
+                nav_id_is_session "${SESSION_IDS[$i]}" || continue
                 hidden=$((hidden + 1))
                 if ((n <= top)); then above=$((above + 1)); fi
             done
-            more="+${hidden} more"
-            if ((NAV_LAID_OUT)); then
-                more="+$((hidden - above)) below"
-                if ((hidden == 0)); then more=""; elif ((above == hidden)); then more="+$above above"; elif ((above > 0)); then more="+$above above, $more"; fi
-            fi
+            more="+$((hidden - above)) below"
+            if ((hidden == 0)); then more=""; elif ((above == hidden)); then more="+$above above"; elif ((above > 0)); then more="+$above above, $more"; fi
             output+="${NAV_C_DIM}...${more:+ $more}${NAV_C_NORMAL}${eol}\n"
         fi
     fi

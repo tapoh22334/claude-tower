@@ -319,7 +319,7 @@ _compose_badgeless() {
 # the cursor would leave it.
 NAV_SCROLL_TOP=0
 
-# Which of $1 body lines to draw in $2 rows (one more is kept for "+N more"),
+# Which of $1 body lines to draw in $2 rows (one more is kept for the counts),
 # with the cursor on line $3; NAV_LINE_HEAD holds the line of each line's
 # heading (-1 = none). Sets NAV_SCROLL_TOP and NAV_SCROLL_PIN: the heading of
 # the first line drawn, when it has scrolled off, takes that line's place, so
