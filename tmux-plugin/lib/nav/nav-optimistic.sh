@@ -171,7 +171,7 @@ _remember_session_row() {
             fi
         done
         new_ids+=("$(_project_row_id "$dir")")
-        new_disp+=("$(_compose_group_header "$dir" 0)")
+        new_disp+=("$(_compose_group_header "$dir" 0 "${SESSION_DIRS[@]+"${SESSION_DIRS[@]}"}")")
         new_dirs+=("$dir")
     fi
     : "$header_row"
