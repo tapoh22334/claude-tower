@@ -1,7 +1,7 @@
 ---
 name: tower
 description: >-
-  Claude セッションの中から claude-tower を操作する。利用者が「このセッションの
+  Claude セッションの中から claude-tower を操作する。本人が「このセッションの
   名前を○○にして」「全セッションの名前を付け直して」「休眠中のセッションを全部戻して」
   「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
   「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
@@ -31,7 +31,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 
 ## 意図 → コマンド
 
-| 利用者の言い方(例) | 意図 | 実行するもの |
+| 本人の言い方(例) | 意図 | 実行するもの |
 |---|---|---|
 | 「このセッションの名前を payments 移行にして」「名前変えて」 | **名前を変える** | `$TOWER rename "payments 移行"` |
 | 「名前を戻して」「名前消して」 | 名前を外す | `$TOWER rename --clear` |
@@ -50,14 +50,14 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
-- `open` の `<dir>` は既存ディレクトリ。利用者が名前しか言わないときは
+- `open` の `<dir>` は既存ディレクトリ。本人が名前しか言わないときは
   `$TOWER project list` から名前の合うものを選んで渡す(Navigator に載せたプロジェクトと
   `~/working` の直下。worktree は含まない)。MCP(claude.ai の tower コネクター)では、
   同じ一覧を `list_projects` が返す。合うものが無ければ
   「新しいプロジェクトを始める」の意図かを一言で確認する(これは判断が分かれる
   ので聞いてよい)。
 - `project new` の親は既定で `~/working`。別の場所は `--in <parent>`。GitHub 上の
-  リポジトリは作らない(利用者が `gh repo create` する)。
+  リポジトリは作らない(本人が `gh repo create` する)。
 - セッションを始めずにプロジェクトを Navigator に載せるときは `$TOWER project add <dir>`
   (既存のディレクトリだけ。登録済みでも成功する。worktree はリポジトリ本体が載る)。
 - プロジェクトはセッションが 0 でも Navigator に残る。「foo を一覧から外して」は
@@ -66,7 +66,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 
 ## 完了にする
 
-作業を終えたセッションに「完了」の印と要約を付ける。完了のセッションは、利用者が要約を
+作業を終えたセッションに「完了」の印と要約を付ける。完了のセッションは、本人が要約を
 読んで確かめ、Tower から削除するまで、Navigator に ✔ で表示される。safe-close は、
 閉じると判定したときにこの手順を使う。
 
@@ -97,7 +97,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
   指揮者でないセッションが始めたものは、`--group` を付けない限り、どこにも入らない。
 - グループを削除しても、セッションは残る。セッションが残っているグループの削除には `--force` が必要である。
 - グループの一員が `tower done` で完了になると、Tower が指揮者に `[tower] Session "…" in group "…" is done. …` で始まる
-  1 行を送る。利用者が書いた文ではない。
+  1 行を送る。本人が書いた文ではない。
 - MCP では、`list_groups`・`create_group`・`update_group`・`remove_group`・`set_session_group` と、`start_session` の
   `group`・`conductor` が同じ働きをする。MCP の `start_session` は呼び出し元が分からないため、自動ではグループに入らない。
 
@@ -140,7 +140,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 1. `$TOWER list --json` で全セッションを得る。1 要素が 1 セッションで、
    `id`・`state`・`attention`・`name`・`title`・`dir`・`transcript`・`last_activity` などを持つ。
    1 つのセッションだけを知りたいときは `--id <id>` を付ける。全体よりはるかに速い。
-   - 利用者の対応が要るかは `attention` で判断する。`state` や `wait` から推測しない。
+   - 本人の対応が要るかは `attention` で判断する。`state` や `wait` から推測しない。
 
      | attention | 意味 |
      |---|---|
@@ -151,11 +151,11 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
      | `dormant` | 休眠中である |
      | `broken` | ディレクトリか transcript が存在しない |
 
-   - 利用者の対応が要るのは `needs_reply` と `needs_approval` だけである。`state` が `busy` でも
+   - 本人の対応が要るのは `needs_reply` と `needs_approval` だけである。`state` が `busy` でも
      `background` のことがあり、その場合は対応が要らない。
    - `last_activity` は transcript が最後に書かれた時刻(epoch 秒)である。
-2. 利用者が名前や話題で指定したセッションは、`name`・`title`・`dir` から探す。
-   候補が複数あれば、名前を示し、利用者に選択を求める。
+2. 本人が名前や話題で指定したセッションは、`name`・`title`・`dir` から探す。
+   候補が複数あれば、名前を示し、本人に選択を求める。
 3. 画面の末尾は `$TOWER capture <id> [--lines N]` で読む。起動中のセッションにしか使えない。
    経緯まで知りたいときは `transcript` のパスを Read で読む。
 4. 伝えるときは `$TOWER send <id> --text-file -` に本文を stdin で渡す。
@@ -189,7 +189,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
    それ以外で承認が要る操作(ビルド・テストの実行・コミットなど)は、確認なしで拒否される。
    ただし、そのディレクトリの設定で許可されている操作は実行される。
    拒否される操作が要る依頼は、通常のセッション(`open` か `send`)に任せる。
-4. 利用者の確認なしで使ってよい(所有者の判断、#208)。
+4. 本人の確認なしで使ってよい(本人の判断、#208)。
 
 過去の問い合わせは `$TOWER ask list` で新しい順に見られる。
 
@@ -217,7 +217,7 @@ Claude(あなた)が書く。長さの目安は 10〜25 行。
 ```
 
 - 「決めたこと」には**理由**を添える。新セッションが同じ議論をやり直さないため。
-- 利用者がまだ決めていないことは「未決:」として書き、勝手に決めない。
+- 本人がまだ決めていないことは「未決:」として書き、勝手に決めない。
 - 要約は stdin で渡す(`--prompt-file -`)。引用符や `$` を含んでも壊れない。
 
 ```bash
@@ -235,7 +235,7 @@ EOF
 ## 結果の報告
 
 1. stdout の id(`tower_<uuid>`)を受け取る。
-2. 利用者に 1〜2 行で伝える: 何をしたか、Navigator のどこに現れるか。
+2. 本人に 1〜2 行で伝える: 何をしたか、Navigator のどこに現れるか。
    - rename: 「Navigator の行名は次の再描画(数秒)で変わります」
    - open / project new: 「新セッションはバックグラウンドで起動しました。
      Navigator の一覧に新規マーク付きで表示されます。このセッションはそのまま残ります」
@@ -248,4 +248,4 @@ EOF
 
 - `tmux rename-session`(Tower のセッション名 `tower_<uuid>` を壊す)
 - 元のセッションを閉じる・休眠にする(open はバックグラウンドで作るだけである。Navigator の選択も右ペインも変えない)
-- 利用者の代わりにプロジェクトの中身(CLAUDE.md、Issue 管理)を初期化すること
+- 本人の代わりにプロジェクトの中身(CLAUDE.md、Issue 管理)を初期化すること
