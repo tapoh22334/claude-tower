@@ -327,11 +327,12 @@ _compose_badgeless() {
 # the cursor would leave it.
 NAV_SCROLL_TOP=0
 
-# Which of $1 body lines to draw in $2 rows (one more is kept for "+N more"),
+# Which of $1 body lines to draw in $2 rows (one more is kept for the counts),
 # with the cursor on line $3; NAV_LINE_HEAD holds the line of each line's
 # heading (-1 = none). Sets NAV_SCROLL_TOP and NAV_SCROLL_PIN: the heading of
 # the first line drawn, when it has scrolled off, takes that line's place, so
-# no row is ever seen without its group. Else -1.
+# no row is ever seen without its group. Else -1. At the end of the list the
+# window can reach one line past the last.
 NAV_SCROLL_PIN=-1
 declare -ga NAV_LINE_HEAD=()
 _scroll_window() {
@@ -345,7 +346,15 @@ _scroll_window() {
     if ((shown > 1 && NAV_LINE_HEAD[top] >= 0 && NAV_LINE_HEAD[top] < top)); then
         # The cursor must not be on the row the heading takes.
         if ((cur == top)); then top=$((top - 1)); fi
-        if ((NAV_LINE_HEAD[top] >= 0 && NAV_LINE_HEAD[top] < top)); then NAV_SCROLL_PIN=${NAV_LINE_HEAD[$top]}; fi
+        if ((NAV_LINE_HEAD[top] >= 0 && NAV_LINE_HEAD[top] < top)); then
+            if ((NAV_LINE_HEAD[top + 1] == top + 1)); then
+                # The next line is a heading: the one kept here would have
+                # none of its rows below it and look empty. Start there.
+                top=$((top + 1))
+            else
+                NAV_SCROLL_PIN=${NAV_LINE_HEAD[$top]}
+            fi
+        fi
     fi
     NAV_SCROLL_TOP=$top
 }
