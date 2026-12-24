@@ -137,6 +137,85 @@ _stub_build() {
     [ "${SESSION_IDS[3]}" = "tower_u" ]
 }
 
+@test "build: two projects with one name show where each is; a unique name does not" {
+    _nav
+    _stub_build
+    export TOWER_TERM_COLS=80
+    HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+    mkdir -p "$HOME/compute" "$HOME/working/compute"
+    register_project "$HOME/compute"
+    register_project "$HOME/working/compute"
+    register_project "$P1"
+    list_all_sessions() { :; }
+    build_session_list
+    [ "${#SESSION_IDS[@]}" -eq 3 ]
+    _strip_ansi_into "${SESSION_DISPLAYS[0]}"
+    [[ "$NAV_STRIPPED" == "alpha ─"* ]]
+    [ "${SESSION_IDS[1]}" = "dir:$HOME/compute" ]
+    _strip_ansi_into "${SESSION_DISPLAYS[1]}"
+    [[ "$NAV_STRIPPED" == "compute ~ ─"* ]]
+    _strip_ansi_into "${SESSION_DISPLAYS[2]}"
+    [[ "$NAV_STRIPPED" == "compute ~/working ─"* ]]
+}
+
+@test "build: the place of a same-named project never makes its header wider than the others" {
+    _nav
+    export TOWER_TERM_COLS=40
+    _reset_width_cache
+    local long="$BATS_TEST_TMPDIR/a-rather-long-directory-name/and-another-one/alpha" plain
+    mkdir -p "$long"
+    _strip_ansi_into "$(_compose_group_header "$P1" 0)"
+    plain=$(LC_ALL=C.UTF-8 wc -m <<<"$NAV_STRIPPED")
+    _strip_ansi_into "$(_compose_group_header "$P1" 0 "$P1" "$long")"
+    [ "$(LC_ALL=C.UTF-8 wc -m <<<"$NAV_STRIPPED")" -le "$plain" ]
+}
+
+@test "optimistic: a new project that shares a listed name shows where it is" {
+    _nav
+    _stub_build
+    export TOWER_TERM_COLS=200
+    HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+    mkdir -p "$HOME/compute" "$HOME/working/compute"
+    SESSION_IDS=("dir:$HOME/compute")
+    SESSION_DISPLAYS=("compute ─")
+    SESSION_DIRS=("$HOME/compute")
+    SESSION_HEADERS=("")
+    BROKEN_START=-1
+    _remember_session_row tower_new "$HOME/working/compute"
+    [ "${SESSION_IDS[1]}" = "dir:$HOME/working/compute" ]
+    _strip_ansi_into "${SESSION_DISPLAYS[1]}"
+    [[ "$NAV_STRIPPED" == "compute ~/working ─"* ]]
+}
+
+@test "group view: a project row shows where it is only when the name is shared" {
+    _nav
+    HOME=$(cd "$BATS_TEST_TMPDIR" && pwd -P)
+    mkdir -p "$HOME/compute" "$HOME/working/compute"
+    NAV_GROUP_W=60
+    CANON_DIRS=("$HOME/compute" "$HOME/working/compute" "$P1")
+    _group_project_row "$HOME/working/compute"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    [ "$NAV_STRIPPED" = "  compute ~/working" ]
+    _group_project_row "$P1"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    [ "$NAV_STRIPPED" = "  alpha" ]
+}
+
+@test "group view: a long place is cut from the front, so two of them still differ" {
+    _nav
+    local base="$BATS_TEST_TMPDIR/customer-projects-of-the-year" one
+    mkdir -p "$base/client-a/app" "$base/client-b/app"
+    NAV_GROUP_W=36
+    CANON_DIRS=("$base/client-a/app" "$base/client-b/app")
+    _group_project_row "$base/client-a/app"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    one="$NAV_STRIPPED"
+    [ "$one" = "  app …/client-a" ]
+    _group_project_row "$base/client-b/app"
+    _strip_ansi_into "$NAV_GROUP_ROW"
+    [ "$NAV_STRIPPED" = "  app …/client-b" ]
+}
+
 @test "build: _project_member_count counts only session rows of that group" {
     _nav
     SESSION_IDS=(dir:/p/one tower_a tower_b dir:/p/two)
