@@ -33,6 +33,20 @@ teardown() { teardown_test_env; }
     [ "$NAV_SCROLL_TOP $NAV_SCROLL_PIN" = "5 -1" ]
 }
 
+@test "scroll: a heading with none of its rows on the screen is not kept at the top" {
+    set -e # setup turns it off, and only the last check would count
+    # Line 4 is the last row of the first group, line 5 the next heading.
+    NAV_LINE_HEAD=(0 0 0 0 0 5 5 5 5 5)
+    NAV_SCROLL_TOP=0
+    _scroll_window 10 4 7
+    [ "$NAV_SCROLL_TOP $NAV_SCROLL_PIN" = "5 -1" ]
+    # Drawn again it stays, and up goes back into the first group.
+    _scroll_window 10 4 7
+    [ "$NAV_SCROLL_TOP $NAV_SCROLL_PIN" = "5 -1" ]
+    _scroll_window 10 4 4
+    [ "$NAV_SCROLL_TOP $NAV_SCROLL_PIN" = "3 0" ]
+}
+
 @test "scroll: with one row it is the cursor's" {
     NAV_LINE_HEAD=(0 0 0)
     NAV_SCROLL_TOP=0

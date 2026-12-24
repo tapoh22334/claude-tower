@@ -148,8 +148,11 @@ _labels() { printf '%s,' "${NAV_JUMP_LABELS[@]}"; }
     _jump_assign_labels
     NAV_JUMP_ACTIVE=1
     NAV_JUMP_PREFIX=""
+    # The cursor's row is reverse video without colours of its own, so the
+    # colours are looked for with the cursor on another row.
     out=$(render_list 1 | grep "xxx")
-    [[ "$out" == *"${NAV_C_SELECTED}"* ]]
+    [[ "$out" == *"${NAV_C_SELECTED}"*xxx* ]]
+    out=$(render_list 0 | grep "xxx")
     [[ "$out" == *"${NAV_C_DORMANT}○"* ]]
 }
 
