@@ -137,6 +137,33 @@ _walk_whole_list() {
     done
 }
 
+@test "project view: the cursor's row is in reverse video to the end of its title" {
+    _nav_open
+    _key g
+    _wait _cursor_is "alpha"
+    _key j
+    _wait _cursor_is "apple"
+    local row
+    row=$(nav_tmux capture-pane -e -p -t "=$TOWER_NAV_SESSION:" | sed 1,2d | grep $'\033\[7m')
+    # No colour change between the start of the reverse video and the title.
+    [[ "${row#*$'\033[7m'}" =~ ^[^$'\033']*apple ]]
+}
+
+@test "project view: every heading drawn has a row under it, at every scroll position" {
+    _nav_open
+    _key g
+    _wait _cursor_is "alpha"
+    local i at
+    for ((i = 0; i < 19; i++)); do
+        at=$(_cursor)
+        _key j
+        _wait _cursor_left "$at"
+        _wait _shows "j/k:nav"
+        run _screen
+        [[ "$output" != *"alpha ─"*$'─\nbeta ─'* ]]
+    done
+}
+
 @test "project view: in the middle, the rows hidden above and below are both counted" {
     _nav_open
     _key g

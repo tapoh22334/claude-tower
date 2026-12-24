@@ -498,7 +498,10 @@ render_list() {
                     row="$display"
                 fi
             elif [[ $i -eq $selected_index ]]; then
-                row="${NAV_C_SELECTED}  ${display} ${NAV_C_NORMAL}"
+                # Colours stripped, as on the other rows: a reset after the
+                # icon ended the highlight before the title.
+                _strip_ansi_into "$display"
+                row="${NAV_C_SELECTED}  ${NAV_STRIPPED} ${NAV_C_NORMAL}"
             else
                 row="  ${display}"
             fi
@@ -551,7 +554,7 @@ render_list() {
             top=$NAV_SCROLL_TOP
             pin=$NAV_SCROLL_PIN
         fi
-        for ((n = top; n < top + shown; n++)); do
+        for ((n = top; n < top + shown && n < total; n++)); do
             if ((n == top && pin >= 0)); then
                 output+="${body_lines[$pin]}${eol}\n"
             else
