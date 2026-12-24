@@ -1,7 +1,7 @@
 ---
 id: session-usage-visibility
 kind: theme
-title: セッションの使われ方をあとから数えられること
+title: セッションの使われ方を数えられること
 activity: strategy
 status: active
 date: 2026-12-24
