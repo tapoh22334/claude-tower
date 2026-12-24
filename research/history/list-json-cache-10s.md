@@ -2,12 +2,14 @@
 id: list-json-cache-10s
 kind: decision
 title: tower list --json の結果を共有する時間を 3 秒から 10 秒にする
+themes: [session-list]
 date: 2026-12-16
 scope: design
 decided_by: session
 reversibility: easy
-based_on: [list-freshness-may-lag]
+based_on: [list-freshness-may-lag, list-json-shared-cache]
 sources: [https://github.com/tapoh22334/claude-tower/issues/226, list-json-shared-cache]
+activity: implementation
 ---
 Aquarium は、`tower list --json` の応答から 1.5 秒の間隔で次を呼ぶ。結果を共有する時間が 3 秒では、約 2 回に 1 回は一覧を作り直していた。
 作り直し 1 回の CPU 時間は約 2.5 秒で、Aquarium の分は 4 コアの 8.3% だった(2026-12-16、55 セッション)。共有する時間を 10 秒にした

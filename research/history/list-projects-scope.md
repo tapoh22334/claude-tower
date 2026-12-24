@@ -2,12 +2,14 @@
 id: list-projects-scope
 kind: decision
 title: MCP の list_projects は、名前で始められるプロジェクトを、Navigator と同じ数え方で返す
+themes: [app-connector-server]
 date: 2026-12-22
 scope: design
 decided_by: session
 reversibility: easy
 based_on: []
 sources: [https://github.com/tapoh22334/claude-tower/issues/235, https://github.com/tapoh22334/claude-tower/pull/236]
+activity: implementation
 ---
 音声の会話では、`start_session` に渡すプロジェクトの名前を確かめる方法がなかった(2026-12-22 本人報告)。そこで、`list_projects` を MCP に足し、
 一覧の範囲を `tower project list` に定めた。範囲は、Navigator に登録したプロジェクト、`~/working` の直下、Tower のセッションのプロジェクトである。

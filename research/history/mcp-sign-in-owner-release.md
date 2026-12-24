@@ -2,6 +2,7 @@
 id: mcp-sign-in-owner-release
 kind: decision
 title: MCP サーバーの認証の修正を main に取り込み、動いているサーバーに反映する
+themes: [app-connector-server]
 activity: implementation
 date: 2026-12-23
 scope: design

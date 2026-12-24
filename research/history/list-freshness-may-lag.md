@@ -3,10 +3,12 @@ id: list-freshness-may-lag
 kind: proposition
 form: claim
 title: 一覧の内容は多少古くてよいが、Navigator の表示と操作への応答は損なわない
+themes: [session-list]
 status: stated
 decided_by: requester
 date: 2026-12-15
 sources: [https://github.com/tapoh22334/claude-tower/issues/170#issuecomment-7721263349]
+activity: implementation
 ---
 一覧の作成の負荷が大きい問題(#170)を任せるときに、依頼者は次のように述べた。
 

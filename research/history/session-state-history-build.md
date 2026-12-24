@@ -3,6 +3,7 @@ id: session-state-history-build
 kind: question
 form: goal
 title: フックの受け口・出来事の記録・記録を先に使う判定が Tower で動いている
+themes: [session-state-detection]
 means_for: session-state-history
 activity: implementation
 status: active

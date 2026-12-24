@@ -2,12 +2,14 @@
 id: nav-rebuild-gap-10s
 kind: decision
 title: Navigator の定期的な作り直しの間隔を 5 秒から 10 秒にする
+themes: [session-list]
 date: 2026-12-15
 scope: design
 decided_by: session
 reversibility: easy
 based_on: [list-freshness-may-lag]
 sources: [https://github.com/tapoh22334/claude-tower/pull/221, https://github.com/tapoh22334/claude-tower/issues/170#issuecomment-7723198496]
+activity: implementation
 ---
 作り直しのループを 120 秒模擬した。CPU 使用率は、間隔 5 秒で 4 コアの 11.3%、15 秒で 6.5% だった。その中間の 10 秒にした(`TOWER_REBUILD_MIN_GAP`)。稼働中の Navigator は、変更前の 21.0% から 8.3% になった。この 8.3% には、作成の処理を軽量化した効果も含まれる。
 
