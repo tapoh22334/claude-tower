@@ -2,12 +2,14 @@
 id: nav-spinner-frame-reuse
 kind: decision
 title: Navigator は、スピナーだけが変わる tick で前の画面を再利用する
+themes: [session-list]
 date: 2026-12-16
 scope: design
 decided_by: session
 reversibility: easy
 based_on: [list-freshness-may-lag]
 sources: [https://github.com/tapoh22334/claude-tower/issues/226]
+activity: implementation
 ---
 Navigator の常駐のループは、0.25 秒ごとの tick のたびに、一覧の画面の全体を組み立て直していた(1 回 約 10 ms)。変わるのはスピナーの 1 文字だけである。
 ループ自身の CPU は 1 コアの約 13% で、作り直しの処理とほぼ同じ大きさだった。

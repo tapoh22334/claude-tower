@@ -3,6 +3,7 @@ id: session-state-history
 kind: question
 form: goal
 title: セッションの状態の変わり目と、完了・削除が、あとから数えられる形で残っている
+themes: [session-usage-visibility]
 activity: strategy
 status: active
 date: 2026-12-23

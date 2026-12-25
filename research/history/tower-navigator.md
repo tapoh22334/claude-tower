@@ -3,6 +3,7 @@ id: tower-navigator
 kind: artifact
 artifact: tool
 title: "Tower(Claude Code のセッションの一覧と切り替えの画面)"
+themes: [session-list]
 activity: implementation
 status: active
 date: 2026-12-23

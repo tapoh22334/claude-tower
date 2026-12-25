@@ -3,6 +3,7 @@ id: tower-mcp-server
 kind: artifact
 artifact: tool
 title: "Tower の MCP サーバー(Claude アプリからの操作)"
+themes: [app-connector-server]
 activity: implementation
 status: active
 date: 2026-12-23
@@ -16,6 +17,7 @@ note: "使えるのは、サーバーを常駐させ、Claude のコネクター
 sources:
   - "mcp-server/tower_mcp.py"
   - "mcp-server/tower-mcp.service"
+based_on: [list-projects-scope, mcp-sign-in-one-browser]
 ---
 
 2026-12-23 に、Claude のコネクターを通して `list_groups` を呼び出し、グループの一覧が返ることを確かめた。スマートフォンのアプリからの呼び出しは、この日には確かめていない。

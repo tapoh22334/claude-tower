@@ -2,12 +2,14 @@
 id: list-json-shared-cache
 kind: decision
 title: tower list --json の結果を 3 秒間共有し、登録の変更で破棄する
+themes: [session-list]
 date: 2026-12-15
 scope: design
 decided_by: session
 reversibility: easy
 based_on: [list-freshness-may-lag]
 sources: [https://github.com/tapoh22334/claude-tower/pull/221, https://github.com/tapoh22334/claude-tower/issues/170]
+activity: implementation
 ---
 Aquarium と MCP サーバーが、それぞれ数秒おきに同じ一覧を作っていた。1 回に約 4 秒の CPU 時間がかかるため、引数なしの `tower list --json` の結果をファイルに保存し、作成を終えてから 3 秒間はそれを返す(`CLAUDE_TOWER_LIST_JSON_TTL`)。2 回目以降の呼び出しの CPU 時間は約 0.05 秒になる。
 
