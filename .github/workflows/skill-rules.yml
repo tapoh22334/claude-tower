@@ -1,0 +1,33 @@
+# repo-baseline が生成した。作り直すと上書きされる。手で直すときは、この行を消す。
+# PR が、スキルの決まりに反する新しい違反を増やしていないかを検査する。前からある違反では失敗しない。
+# 決まりと検査の正本は、公開のリポジトリ tapoh22334/dotfiles の skill-rules スキルにある。版は固定せず、既定の枝の最新を使う。
+name: skill-rules
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  skill-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: スキルの決まりを検査する
+        env:
+          RULES_REPO: https://github.com/tapoh22334/dotfiles.git
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          git clone --quiet --depth 1 "$RULES_REPO" "$work/rules"
+          echo "決まりの版: $(git -C "$work/rules" rev-parse HEAD)"
+          # 検査は、用語集・表・ほかのスキルを ~/.claude から読む。ランナーの HOME は使わない。
+          mkdir "$work/home"
+          ln -s "$work/rules/config/claude/.claude" "$work/home/.claude"
+          HOME="$work/home" python3 "$work/home/.claude/skills/skill-rules/scripts/check_skills.py" --repo . --base "$BASE_SHA"
