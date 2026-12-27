@@ -3,7 +3,7 @@
 # ubuntu 22.04's apt package is ~1.2 and predates the bats-core version
 # (1.13) the host unit gate ran on) for comprehensive testing.
 
-FROM ubuntu:22.04
+FROM ubuntu:26.04
 
 # Avoid interactive prompts
 ENV DEBIAN_FRONTEND=noninteractive
