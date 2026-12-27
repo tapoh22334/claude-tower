@@ -19,9 +19,18 @@ MODE="pick" # pick (default) | fork-dir | new-in-dir | in-dir
 FORK_DIR=""
 TARGET_DIR=""
 SESSION_NAME="" PRESET_UUID="" PROMPT_TMP="" GROUP="" NO_GROUP=0
+TOWER_PROFILE_WANT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --print-id) PRINT_ID=1 ;;
+        --profile)
+            if [[ -z "${2:-}" || "${2}" == -* ]]; then
+                handle_error "--profile needs a profile name"
+                exit 1
+            fi
+            TOWER_PROFILE_WANT="$2"
+            shift
+            ;;
         --fork-dir)
             MODE="fork-dir"
             FORK_DIR="${2:-}"
@@ -421,7 +430,8 @@ start_session_in_dir() {
         prompt_file="${TOWER_METADATA_DIR}/tower_${uuid}.prompt"
         mv -f "$PROMPT_TMP" "$prompt_file" || return 1
     fi
-    if ! start_claude_session "tower_${uuid}" "$dir" "new" "$prompt_file" >&2; then
+    profile_new_set
+    if ! start_claude_session "tower_${uuid}" "$dir" "new" "$prompt_file" "" "$PROFILE_NEW" >&2; then
         [[ -n "$prompt_file" ]] && rm -f "$prompt_file"
         return 1
     fi
@@ -442,7 +452,8 @@ start_new_session() {
     fi
     read_line name "Name (optional): " || name=""
     uuid=$(generate_uuid) || return 1
-    start_claude_session "tower_${uuid}" "$dir" "new" >&2 || return 1
+    profile_new_set
+    start_claude_session "tower_${uuid}" "$dir" "new" "" "" "$PROFILE_NEW" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$dir"
     mark_session_new "tower_${uuid}"
     group_place_new "tower_${uuid}"
@@ -466,7 +477,8 @@ add_existing_session() {
         handle_error "Directory not found: ${cwd:-unknown}"
         return 1
     fi
-    start_claude_session "tower_${claude_id}" "$cwd" "resume" >&2 || return 1
+    profile_new_set
+    start_claude_session "tower_${claude_id}" "$cwd" "resume" "" "" "$PROFILE_NEW" >&2 || return 1
     # No launch_dir: this session was found *via* its transcript, so the
     # fallback can never be needed. Recording one anyway would only leave a
     # stale copy to be believed later, if that transcript is ever cleaned up.

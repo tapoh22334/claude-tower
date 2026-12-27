@@ -52,7 +52,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|project new|project add|project rm|project list|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|profile|project new|project add|project rm|project list|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -210,6 +210,10 @@ main() {
         group)
             shift
             exec "$SCRIPT_DIR/group.sh" "$@"
+            ;;
+        profile)
+            shift
+            exec "$SCRIPT_DIR/profile.sh" "$@"
             ;;
         project)
             shift

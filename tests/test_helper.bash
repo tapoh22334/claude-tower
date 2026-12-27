@@ -24,6 +24,9 @@ export CLAUDE_TOWER_METADATA_DIR="${CLAUDE_TOWER_TEST_ROOT}/metadata"
 export CLAUDE_TOWER_NAV_STATE_DIR="${CLAUDE_TOWER_TEST_ROOT}/nav-state"
 # The `:` run record (lib/quick-cmd.sh); unset, the list would read the real one.
 export CLAUDE_TOWER_QUICK_CMD_DIR="${CLAUDE_TOWER_TEST_ROOT}/quick"
+# The profile definitions (lib/profiles.sh); unset, tests would read/write the
+# user's real ~/.claude-tower/profiles.
+export CLAUDE_TOWER_PROFILE_DIR="${CLAUDE_TOWER_TEST_ROOT}/profiles"
 
 # Keep tests off the sockets a real Tower is using, and off the real claude.
 #
@@ -103,6 +106,7 @@ setup_test_env() {
     mkdir -p "$CLAUDE_TOWER_METADATA_DIR"
     mkdir -p "$CLAUDE_PROJECTS_DIR"
     mkdir -p "$CLAUDE_TOWER_NAV_STATE_DIR"
+    mkdir -p "$CLAUDE_TOWER_PROFILE_DIR"
 }
 
 # Clean up test fixtures.

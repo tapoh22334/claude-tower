@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# profiles.sh - Session profiles: named sets of environment variables for
+# Claude Code (value/012-provider-profiles).
+#
+# A profile is a file ${CLAUDE_TOWER_PROFILE_DIR:-$HOME/.claude-tower/profiles}/<name>.env
+# with one KEY=VALUE per line. The name `claude` is reserved: it has no file
+# and sets no variable. Only scripts/profile-exec.sh ever reads the *values*;
+# every other caller asks whether a definition is readable and what its
+# endpoint/model are, never the keys themselves.
+#
+# Deliberately standalone (no common.sh): scripts/ask-exec.sh sources this
+# file without sourcing common.sh. It is safe under `set -euo pipefail`.
+
+[[ -n "${_TOWER_PROFILES_LOADED:-}" ]] && return 0
+_TOWER_PROFILES_LOADED=1
+
+TOWER_PROFILE_DIR="${CLAUDE_TOWER_PROFILE_DIR:-$HOME/.claude-tower/profiles}"
+readonly PROFILE_CLAUDE="claude"
+
+# Where a session's chosen profile is remembered, next to its metadata.
+TOWER_PROFILE_META_DIR="${TOWER_METADATA_DIR:-$HOME/.claude-tower/metadata}"
+
+# The wrapper the pane runs for a non-claude profile. One lookup at source
+# time; the pane command is typed into a shell, so the path is %q-quoted by
+# the caller (profile_launch_cmd).
+TOWER_PROFILE_EXEC="$(cd "${BASH_SOURCE[0]%/*}/../scripts" 2>/dev/null && pwd)/profile-exec.sh"
+
+# Valid profile names: lowercase letters, digits, '-' and '_', 1 to 16 chars.
+profile_name_valid() { [[ "$1" =~ ^[a-z0-9_-]{1,16}$ ]]; }
+
+# The definition file of profile $1 ("" for claude, whose definition is empty).
+profile_file() {
+    [[ "$1" == "$PROFILE_CLAUDE" ]] && return 0
+    printf '%s/%s.env\n' "$TOWER_PROFILE_DIR" "$1"
+}
+
+# Secret-like variables may only take their value from a file (REQ-012-003).
+_profile_secret_suffix() {
+    case "$1" in
+        *_KEY | *_TOKEN | *_SECRET | *_PASSWORD) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Load and check the definition of profile $1. On success the resolved
+# key/value pairs are in the parallel arrays PROFILE_VARS_NAMES /
+# PROFILE_VARS_VALUES (@file: content trimmed, empty values dropped). On
+# failure returns 1 with PROFILE_ERR holding a reason that names the variable
+# and the file, never a value.
+#
+# `claude` always succeeds with no variables.
+PROFILE_ERR=""
+declare -ga PROFILE_VARS_NAMES=()
+declare -ga PROFILE_VARS_VALUES=()
+
+profile_load() {
+    local name="$1"
+    PROFILE_ERR=""
+    PROFILE_VARS_NAMES=()
+    PROFILE_VARS_VALUES=()
+    [[ -n "$name" ]] || { PROFILE_ERR="no profile name"; return 1; }
+    [[ "$name" == "$PROFILE_CLAUDE" ]] && return 0
+    if ! profile_name_valid "$name"; then
+        PROFILE_ERR="not a valid profile name: $name"
+        return 1
+    fi
+    local file
+    file=$(profile_file "$name")
+    [[ -f "$file" ]] || { PROFILE_ERR="profile not found: $file"; return 1; }
+    [[ -r "$file" ]] || { PROFILE_ERR="profile not readable: $file"; return 1; }
+
+    local line key value src content
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ -n "${line//[[:space:]]/}" ]] || continue
+        [[ "${line#"${line%%[![:space:]]*}"}" == \#* ]] && continue
+        key="${line%%=*}"
+        [[ "$key" == "$line" ]] && { PROFILE_ERR="not KEY=VALUE in $file"; return 1; }
+        value="${line#*=}"
+        if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            PROFILE_ERR="not a variable name: $key in $file"
+            return 1
+        fi
+        if [[ "$value" == @file:* ]]; then
+            src="${value#@file:}"
+            [[ -n "$src" ]] || { PROFILE_ERR="no file for $key in $file"; return 1; }
+            src="${src/#\~/$HOME}"
+            if [[ ! -f "$src" || ! -r "$src" ]]; then
+                PROFILE_ERR="cannot read the file for $key in $file"
+                return 1
+            fi
+            if ! content=$(cat -- "$src" 2>/dev/null); then
+                PROFILE_ERR="cannot read the file for $key in $file"
+                return 1
+            fi
+            content="${content#"${content%%[![:space:]]*}"}"
+            content="${content%"${content##*[![:space:]]}"}"
+            [[ -n "$content" ]] || { PROFILE_ERR="the file for $key in $file is empty"; return 1; }
+            value="$content"
+        elif [[ -z "$value" ]]; then
+            continue
+        elif _profile_secret_suffix "$key"; then
+            PROFILE_ERR="write $key's value in a file (@file:<path>) in $file"
+            return 1
+        fi
+        PROFILE_VARS_NAMES+=("$key")
+        PROFILE_VARS_VALUES+=("$value")
+    done <"$file"
+
+    # Claude's login must not be sent to another endpoint (REQ-012-004).
+    if _profile_has_var ANTHROPIC_BASE_URL &&
+        ! _profile_has_var ANTHROPIC_AUTH_TOKEN &&
+        ! _profile_has_var ANTHROPIC_API_KEY; then
+        PROFILE_ERR="ANTHROPIC_BASE_URL without ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY in $file"
+        return 1
+    fi
+    return 0
+}
+
+# 0 when the loaded definition sets $1 (call after profile_load).
+_profile_has_var() {
+    local k
+    for k in "${PROFILE_VARS_NAMES[@]}"; do
+        [[ "$k" == "$1" ]] && return 0
+    done
+    return 1
+}
+
+# The resolved value of key $1 in the loaded definition ("" and failure when
+# absent). Values other than an endpoint/model are secrets: do not print them.
+profile_field() {
+    local i
+    for i in "${!PROFILE_VARS_NAMES[@]}"; do
+        if [[ "${PROFILE_VARS_NAMES[$i]}" == "$1" ]]; then
+            printf '%s' "${PROFILE_VARS_VALUES[$i]}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# ----------------------------------------------------------------------------
+# Choosing a profile
+# ----------------------------------------------------------------------------
+
+# The whole-Tower default, into PROFILE_DEFAULT (claude when nothing is set).
+PROFILE_DEFAULT="$PROFILE_CLAUDE"
+profile_default_set() {
+    local f="${TOWER_PROFILE_DIR}/default" d=""
+    PROFILE_DEFAULT="$PROFILE_CLAUDE"
+    [[ -f "$f" ]] || return 0
+    IFS= read -r d <"$f" 2>/dev/null || d=""
+    d="${d//[[:space:]]/}"
+    if [[ "$d" == "$PROFILE_CLAUDE" ]] || profile_name_valid "$d"; then
+        PROFILE_DEFAULT="$d"
+    fi
+}
+
+profile_default() {
+    profile_default_set
+    printf '%s\n' "$PROFILE_DEFAULT"
+}
+
+profile_default_write() {
+    local name="$1" f="${TOWER_PROFILE_DIR}/default" tmp
+    if ! profile_load "$name"; then
+        PROFILE_ERR="cannot set the default: $PROFILE_ERR"
+        return 1
+    fi
+    mkdir -p "$TOWER_PROFILE_DIR" 2>/dev/null || true
+    tmp="${f}.$$"
+    if printf '%s\n' "$name" >"$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null
+    PROFILE_ERR="could not write $f"
+    return 1
+}
+
+# A group's default, into PROFILE_GROUP_DEFAULT ("" when none).
+PROFILE_GROUP_DEFAULT=""
+profile_group_default_set() {
+    local f="${TOWER_PROFILE_DIR}/group-$1" d=""
+    PROFILE_GROUP_DEFAULT=""
+    [[ -f "$f" ]] || return 0
+    IFS= read -r d <"$f" 2>/dev/null || d=""
+    d="${d//[[:space:]]/}"
+    profile_name_valid "$d" && PROFILE_GROUP_DEFAULT="$d"
+}
+
+profile_group_default() {
+    profile_group_default_set "$1"
+    printf '%s\n' "$PROFILE_GROUP_DEFAULT"
+}
+
+profile_group_default_write() {
+    local gid="$1" name="$2"
+    local f="${TOWER_PROFILE_DIR}/group-${gid}" tmp
+    if ! profile_load "$name"; then
+        PROFILE_ERR="cannot set the group default: $PROFILE_ERR"
+        return 1
+    fi
+    mkdir -p "$TOWER_PROFILE_DIR" 2>/dev/null || true
+    tmp="${f}.$$"
+    if printf '%s\n' "$name" >"$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null
+    PROFILE_ERR="could not write $f"
+    return 1
+}
+
+profile_group_default_clear() {
+    rm -f "${TOWER_PROFILE_DIR}/group-$1" 2>/dev/null || true
+}
+
+# The profile a NEW session uses: an explicit name wins, then the group's
+# default (not for a conductor), then the whole-Tower default, then claude.
+profile_resolve_new() {
+    local want="${1:-}" group="${2:-}" conductor="${3:-0}"
+    if [[ -n "$want" ]]; then
+        printf '%s\n' "$want"
+        return 0
+    fi
+    if [[ -n "$group" ]] && ((!conductor)); then
+        local gd
+        gd=$(profile_group_default "$group")
+        [[ -n "$gd" ]] && { printf '%s\n' "$gd"; return 0; }
+    fi
+    profile_default
+}
+
+# The profile for a new session from the caller's globals (TOWER_PROFILE_WANT,
+# and NEW_GROUP / NEW_CONDUCTOR left by group_choose_new), into PROFILE_NEW.
+PROFILE_NEW="$PROFILE_CLAUDE"
+profile_new_set() {
+    PROFILE_NEW=$(profile_resolve_new "${TOWER_PROFILE_WANT:-}" "${NEW_GROUP:-}" "${NEW_CONDUCTOR:-0}")
+}
+
+# ----------------------------------------------------------------------------
+# The session attribute
+# ----------------------------------------------------------------------------
+
+# The profile a session is recorded to run with, into PROFILE_OF ("" and
+# failure when none: that is `claude`). No fork: the list build calls this
+# once per row.
+PROFILE_OF=""
+profile_of_set() {
+    PROFILE_OF=""
+    local f="${TOWER_PROFILE_META_DIR}/$1.profile"
+    [[ -f "$f" ]] || return 1
+    IFS= read -r PROFILE_OF <"$f" 2>/dev/null || PROFILE_OF=""
+    [[ -n "$PROFILE_OF" ]] || return 1
+}
+
+# Record profile $2 ("" or claude = none) for session $1, atomically.
+profile_save() {
+    local id="$1" name="${2:-}"
+    local f="${TOWER_PROFILE_META_DIR}/${id}.profile" tmp
+    if [[ -z "$name" || "$name" == "$PROFILE_CLAUDE" ]]; then
+        rm -f "$f" 2>/dev/null || true
+        return 0
+    fi
+    profile_name_valid "$name" || return 1
+    mkdir -p "${f%/*}" 2>/dev/null || true
+    tmp="${f}.$$"
+    if printf '%s\n' "$name" >"$tmp" 2>/dev/null && mv -f "$tmp" "$f"; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null
+    return 1
+}
+
+profile_clear() {
+    rm -f "${TOWER_PROFILE_META_DIR}/$1.profile" 2>/dev/null || true
+}
+
+# The command to type into the pane: the claude command as-is for claude, or
+# the wrapper that sets the profile's variables first.
+profile_launch_cmd() {
+    local name="$1" cmd="$2" exec_q
+    if [[ -z "$name" || "$name" == "$PROFILE_CLAUDE" ]]; then
+        printf '%s' "$cmd"
+        return 0
+    fi
+    printf -v exec_q '%q' "$TOWER_PROFILE_EXEC"
+    printf '%s %s %s' "$exec_q" "$name" "$cmd"
+}
+
+# The model a definition names, for `profile list` ("" when none). The model
+# is not a secret; the endpoint/base-url and the model are the only values
+# profile list ever prints.
+profile_model() {
+    local k m=""
+    for k in ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL; do
+        if m=$(profile_field "$k") && [[ -n "$m" ]]; then
+            printf '%s\n' "$m"
+            return 0
+        fi
+    done
+    return 0
+}

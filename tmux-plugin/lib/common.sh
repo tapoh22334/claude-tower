@@ -299,6 +299,13 @@ session_tmux() {
             [[ -n "${!v+x}" ]] && leaked+=("$v")
         done
     fi
+    # A profile's variables describe the session that set them (#012): a
+    # claude started from inside a profile session must not inherit them.
+    [[ -n "${CLAUDE_TOWER_PROFILE+x}" ]] && leaked+=("CLAUDE_TOWER_PROFILE")
+    [[ -n "${CLAUDE_TOWER_PROFILE_VARS+x}" ]] && leaked+=("CLAUDE_TOWER_PROFILE_VARS")
+    for v in ${CLAUDE_TOWER_PROFILE_VARS:-}; do
+        [[ -n "${!v+x}" ]] && leaked+=("$v")
+    done
     if ((${#leaked[@]} == 0)); then
         TMUX= tmux -L "$TOWER_SESSION_SOCKET" "$@"
         return
@@ -356,6 +363,18 @@ _is_claude_bash_tool_var() {
     return 1
 }
 
+# Is $1 a variable a profile session set for itself? The list is exported by
+# scripts/profile-exec.sh; outside a profile session there is none. These are
+# one session's, and must never reach a session that one starts.
+_is_profile_env_var() {
+    [[ "$1" == CLAUDE_TOWER_PROFILE || "$1" == CLAUDE_TOWER_PROFILE_VARS ]] && return 0
+    local v
+    for v in ${CLAUDE_TOWER_PROFILE_VARS:-}; do
+        [[ "$1" == "$v" ]] && return 0
+    done
+    return 1
+}
+
 # A server started before #165 / #167 were fixed may still hold Claude's or
 # Tower's control variables in its global environment; remove them so the
 # next pane starts clean.
@@ -369,6 +388,7 @@ _scrub_session_server_env() {
     done < <(session_tmux show-environment -g 2>/dev/null)
     for name in "${names[@]}"; do
         if _is_claude_session_var "$name" || _is_tower_control_var "$name" ||
+            _is_profile_env_var "$name" ||
             { [[ -n "$from_claude" ]] && _is_claude_bash_tool_var "$name"; }; then
             session_tmux set-environment -g -u "$name" 2>/dev/null || true
         fi
@@ -1401,6 +1421,8 @@ delete_metadata() {
     # The initial prompt `tower open` saved for the session (see
     # start_claude_session) has no reader once the session is gone.
     rm -f "${TOWER_METADATA_DIR}/${session_id}.prompt" 2>/dev/null || true
+    # The session's profile goes with it (REQ-012-014).
+    profile_clear "$session_id"
     # Nor the new-session mark (#151), nor the done mark (#186): it goes with
     # the session, which is not the same as taking it off. Nor what the hooks
     # and a sender left for it (#242).
@@ -2198,6 +2220,7 @@ start_claude_session() {
     local mode="$3"
     local prompt_file="${4:-}"
     local fork_from="${5:-}"
+    local profile="${6:-$PROFILE_CLAUDE}"
     local claude_id="${session_id#tower_}"
 
     if [[ ! -d "$working_dir" ]]; then
@@ -2208,6 +2231,13 @@ start_claude_session() {
     if session_tmux has-session -t "$session_id" 2>/dev/null; then
         handle_info "Session already running: ${claude_id:0:7}"
         return 0
+    fi
+
+    # Check the profile before anything is created: an unusable one must
+    # leave no tmux session behind and not fall back to claude (REQ-012-003).
+    if ! profile_load "$profile"; then
+        handle_error "$PROFILE_ERR"
+        return 1
     fi
 
     # Resolve before creating anything: a session whose pane says
@@ -2264,6 +2294,17 @@ start_claude_session() {
             session_sender_mark "$session_id" 900
         fi
     fi
+
+    # Record the session's profile before the launch command is typed, so a
+    # rebuild during start-up already shows the mark; undo it if the type
+    # fails, so a session never carries a profile it did not start with.
+    local old_profile="" pane_cmd
+    profile_of_set "$session_id" && old_profile="$PROFILE_OF"
+    profile_save "$session_id" "$profile" || {
+        handle_error "Could not save the session's profile"
+        return 1
+    }
+    pane_cmd=$(profile_launch_cmd "$profile" "$claude_cmd")
     if [[ -n "${TOWER_START_DETACH:-}" ]]; then
         # The caller cannot wait: Navigator's r holds the key loop while it
         # runs, and a login shell can take six seconds to show its prompt
@@ -2278,9 +2319,10 @@ start_claude_session() {
         (
             trap '' HUP
             set +e
-            if _type_claude_command "$session_id" "$claude_cmd"; then
+            if _type_claude_command "$session_id" "$pane_cmd"; then
                 exec "$TOWER_TRUST_WATCH" "$session_id" "$working_dir"
             fi
+            profile_save "$session_id" "$old_profile" 2>/dev/null || true
             _log_to_file "WARN" "Could not type claude into $session_id"
         ) </dev/null >/dev/null 2>&1 &
         disown 2>/dev/null || true
@@ -2288,7 +2330,10 @@ start_claude_session() {
         # Return the failure explicitly: a caller in an `||` list (restore of
         # several ids) runs this with set -e off, and a failed type would
         # otherwise be reported as started.
-        _type_claude_command "$session_id" "$claude_cmd" || return 1
+        if ! _type_claude_command "$session_id" "$pane_cmd"; then
+            profile_save "$session_id" "$old_profile" 2>/dev/null || true
+            return 1
+        fi
         # Answer the folder-trust dialog in the background (#194): a restore
         # of many sessions should not wait on each one's start-up screen.
         # exec, not a subshell: see trust-watch.sh for the descriptor it
@@ -2343,7 +2388,9 @@ restore_session() {
         return 1
     fi
 
-    start_claude_session "$session_id" "$cwd" "resume" || return 1
+    local profile="$PROFILE_CLAUDE"
+    profile_of_set "$session_id" && profile="$PROFILE_OF"
+    start_claude_session "$session_id" "$cwd" "resume" "" "" "$profile" || return 1
     group_conductor_back "$session_id"
 }
 
@@ -2377,7 +2424,9 @@ copy_session() {
     name="${META_SESSION_NAME:+$META_SESSION_NAME copy}"
     name="${name:-copy}"
     uuid=$(generate_uuid) || return 1
-    start_claude_session "tower_${uuid}" "$cwd" "copy" "" "$src_claude" >&2 || return 1
+    local profile="$PROFILE_CLAUDE"
+    profile_of_set "$src" && profile="$PROFILE_OF"
+    start_claude_session "tower_${uuid}" "$cwd" "copy" "" "$src_claude" "$profile" >&2 || return 1
     save_metadata "tower_${uuid}" "$name" "$cwd"
     mark_session_new "tower_${uuid}"
     group_inherit "$src" "tower_${uuid}" || true
@@ -2439,6 +2488,13 @@ restart_session() {
         return 1
     fi
 
+    local profile="$PROFILE_CLAUDE"
+    profile_of_set "$session_id" && profile="$PROFILE_OF"
+    if ! profile_load "$profile"; then
+        handle_error "$PROFILE_ERR"
+        return 1
+    fi
+
     # Kill current process and start Claude again (on session server)
     session_tmux send-keys -t "$session_id" C-c 2>/dev/null || true
     sleep 0.5
@@ -2451,6 +2507,7 @@ restart_session() {
     hook_state_clear "$session_id"
     session_hooks_flag_set
     local claude_cmd="$program$HOOKS_FLAG --resume ${session_id#tower_}"
+    claude_cmd=$(profile_launch_cmd "$profile" "$claude_cmd")
 
     session_tmux send-keys -t "$session_id" "$claude_cmd" C-m
 
@@ -2537,6 +2594,8 @@ source "${BASH_SOURCE[0]%/*}/claude-sessions.sh"
 source "${BASH_SOURCE[0]%/*}/session-attention.sh"
 # shellcheck source=trust-dialog.sh
 source "${BASH_SOURCE[0]%/*}/trust-dialog.sh"
+# shellcheck source=profiles.sh
+source "${BASH_SOURCE[0]%/*}/profiles.sh"
 # shellcheck source=groups.sh
 source "${BASH_SOURCE[0]%/*}/groups.sh"
 # shellcheck source=group-notices.sh
