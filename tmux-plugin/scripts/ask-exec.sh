@@ -31,6 +31,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/ask.sh
 source "$SCRIPT_DIR/../lib/ask.sh"
+# shellcheck source=../lib/profiles.sh
+source "$SCRIPT_DIR/../lib/profiles.sh"
 
 run="${1:?usage: ask-exec.sh <run dir>}"
 [[ -d "$run" ]] || exit 1
@@ -42,9 +44,14 @@ GRACE="${CLAUDE_TOWER_ASK_GRACE:-5}"
 
 cwd=""
 limit=""
+profile=""
 _ask_read "$run/dir" && cwd="$ASK_LINE"
 _ask_read "$run/timeout" && limit="$ASK_LINE"
+_ask_read "$run/profile" && profile="$ASK_LINE"
+[[ -n "$profile" ]] || profile="$PROFILE_CLAUDE"
 [[ "$limit" =~ ^[0-9]+$ ]] || limit=$ASK_TIMEOUT_DEFAULT
+# The wrapper reads the profile's values; the run only carries its name.
+profile_exec="$TOWER_PROFILE_EXEC"
 
 context="You are answering one question put to you through claude-tower's \`ask\`, usually by another Claude session working elsewhere.
 - You run non-interactively. Nobody will answer questions or approve prompts.
@@ -82,7 +89,11 @@ if [[ -n "$cwd" && -d "$cwd" ]]; then
         # Tower's own control variables (TOWER_START_DETACH, ...) are the
         # asker's, not this run's.
         for v in "${!TOWER_@}"; do unset "$v"; done
-        exec "$CLAUDE_BIN" "${args[@]}" <"$run/question"
+        # The wrapper sets the profile's variables and drops any a profile
+        # session set for itself, so a question asked from inside one does
+        # not inherit it (REQ-012-006). Even `claude` goes through it for
+        # that scrub.
+        exec "$profile_exec" "$profile" "$CLAUDE_BIN" "${args[@]}" <"$run/question"
     ) >"$run/stream.jsonl" 2>"$run/stderr" &
     cpid=$!
     # The watchdog checks once a second, so it ends within a second of

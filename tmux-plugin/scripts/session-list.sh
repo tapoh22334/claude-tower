@@ -178,7 +178,7 @@ _json_line() {
         group="${TOWER_GROUP_NAME[$gid]}"
         if [[ "${TOWER_GROUP_CONDUCTOR[$gid]}" == "$session_id" ]]; then conductor=true; fi
     fi
-    local prof=""
+    local prof="$PROFILE_CLAUDE"
     profile_of_set "$session_id" && prof="$PROFILE_OF"
     local -a q=()
     local v

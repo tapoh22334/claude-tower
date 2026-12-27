@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # ask.sh - `tower ask`: put one question to a throwaway Claude (#208).
 #
-#   tower ask start <dir> [--timeout S] [--question-file PATH|-] [QUESTION...]
+#   tower ask start <dir> [--timeout S] [--question-file PATH|-]
+#                        [--profile <name>] [QUESTION...]
 #       Start a run in <dir> and print its id at once. The question comes
 #       from the arguments, or from a file (- = stdin). S is the time limit,
-#       1 to 900 seconds (default 300).
+#       1 to 900 seconds (default 300). The run uses <name>'s profile, or
+#       the whole-Tower default when --profile is not given (never a group's).
 #   tower ask show <id> [--wait S] [--json]
 #       Print a run: its state (running, ok, timeout, failed), then the
 #       answer, the tool calls that were refused and the Claude session id. --wait waits up to S
@@ -24,10 +26,13 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/ask.sh
 source "$SCRIPT_DIR/../lib/ask.sh"
+# shellcheck source=../lib/profiles.sh
+source "$SCRIPT_DIR/../lib/profiles.sh"
 
 usage() {
     cat >&2 <<'EOF'
-Usage: tower ask start <dir> [--timeout S] [--question-file PATH|-] [QUESTION...]
+Usage: tower ask start <dir> [--timeout S] [--question-file PATH|-]
+                         [--profile <name>] [QUESTION...]
        tower ask show <id> [--wait S] [--json]
        tower ask list [--json]
 EOF
@@ -47,12 +52,18 @@ _need_jq() {
 
 cmd_start() {
     local dir="" limit=$ASK_TIMEOUT_DEFAULT qfile="" question="" id base run n=1
+    local profile=""
     local -a words=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --timeout)
                 [[ "${2:-}" =~ ^[0-9]+$ ]] || die_usage "--timeout needs a number of seconds"
                 limit=$((10#$2))
+                shift
+                ;;
+            --profile)
+                [[ -n "${2:-}" ]] || die_usage "--profile needs a profile name"
+                profile="$2"
                 shift
                 ;;
             --question-file)
@@ -98,6 +109,16 @@ cmd_start() {
     fi
     [[ "$question" =~ [^[:space:]] ]] || die_usage "the question is empty"
 
+    # The profile the run uses (REQ-012-007/008): an explicit name wins,
+    # otherwise the whole-Tower default — never a group's.
+    if [[ -z "$profile" ]]; then
+        profile=$(profile_default)
+    fi
+    if ! profile_load "$profile"; then
+        printf 'tower ask: %s\n' "$PROFILE_ERR" >&2
+        exit 1
+    fi
+
     # Two runs started within a second by one process share time and pid:
     # mkdir without -p claims the name, a taken one gets a suffix.
     base="$(date +%Y%m%d-%H%M%S)-$$"
@@ -114,6 +135,7 @@ cmd_start() {
     printf '%s\n' "$question" >"$run/question"
     printf '%s\n' "$dir" >"$run/dir"
     printf '%s\n' "$limit" >"$run/timeout"
+    printf '%s\n' "$profile" >"$run/profile"
     date +%s >"$run/started"
     # Its own session (setsid) and no inherited descriptors, so the caller
     # neither waits for it nor stops it by exiting.

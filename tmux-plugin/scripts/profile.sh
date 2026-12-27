@@ -50,24 +50,10 @@ _cmd_list() {
     default=$(profile_default)
 
     # claude first, then the .env files by name.
-    local -a names=("$PROFILE_CLAUDE")
-    local f name
-    if [[ -d "$TOWER_PROFILE_DIR" ]]; then
-        for f in "$TOWER_PROFILE_DIR"/*.env; do
-            [[ -f "$f" ]] || continue
-            name="${f##*/}"
-            name="${name%.env}"
-            [[ "$name" == "$PROFILE_CLAUDE" ]] && continue
-            [[ -n "$name" ]] || continue
-            names+=("$name")
-        done
-    fi
-    if ((${#names[@]} > 1)); then
-        mapfile -t names < <(printf '%s\n' "${names[@]:1}" | LC_ALL=C sort)
-        names=("$PROFILE_CLAUDE" "${names[@]}")
-    fi
+    profile_names_set
+    local -a names=("${PROFILE_NAMES[@]}")
 
-    local i endpoint model reason mark
+    local i name endpoint model reason mark
     if ((json)); then
         echo "["
     fi

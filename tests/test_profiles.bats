@@ -231,7 +231,7 @@ write_profile() {
     [[ "$output" == *broken* ]]
 }
 
-@test "tower list --json: each session carries its profile" {
+@test "tower list --json: each session carries its profile, claude by name" {
     export CLAUDE_LIVE_SESSIONS_DIR="$BATS_TEST_TMPDIR/live"
     mkdir -p "$CLAUDE_LIVE_SESSIONS_DIR"
     local sid=tower_11111111-1111-4111-8111-111111111111
@@ -241,4 +241,62 @@ write_profile() {
     run "$PROJECT_ROOT/tmux-plugin/scripts/session-list.sh" --json --id "$sid"
     [ "$status" -eq 0 ]
     [[ "$output" == *'"profile":"deepseek"'* ]]
+
+    rm -f "$CLAUDE_TOWER_METADATA_DIR/$sid.profile"
+    run "$PROJECT_ROOT/tmux-plugin/scripts/session-list.sh" --json --id "$sid"
+    [[ "$output" == *'"profile":"claude"'* ]]
+}
+
+@test "profile_names_set: claude first, then the .env files by name" {
+    write_profile zeta 'ANTHROPIC_MODEL=z'
+    write_profile alpha 'ANTHROPIC_MODEL=a'
+    write_profile mid 'ANTHROPIC_MODEL=m'
+    profile_names_set
+    [ "${PROFILE_NAMES[*]}" = "claude alpha mid zeta" ]
+}
+
+@test "tower group profile: sets, clears, and is removed with the group" {
+    write_profile deepseek 'ANTHROPIC_MODEL=deepseek-chat'
+    local gid
+    gid=$(TOWER_QUIET_ERRORS=1 "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group new deepgroup 2>/dev/null)
+    [[ "$gid" =~ ^g_[0-9a-f]{8}$ ]]
+
+    run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group profile "$gid" deepseek
+    [ "$status" -eq 0 ]
+    [ "$output" = "$gid" ]
+    [ "$(cat "$CLAUDE_TOWER_PROFILE_DIR/group-$gid")" = deepseek ]
+    # The group's default feeds a new session, but not a conductor's.
+    [ "$(profile_resolve_new '' "$gid" 0)" = deepseek ]
+    [ "$(profile_resolve_new '' "$gid" 1)" = claude ]
+
+    run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group profile "$gid" --clear
+    [ "$status" -eq 0 ]
+    [ ! -e "$CLAUDE_TOWER_PROFILE_DIR/group-$gid" ]
+    [ "$(profile_resolve_new '' "$gid" 0)" = claude ]
+
+    "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group profile "$gid" deepseek
+    run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group rm "$gid" --force
+    [ "$status" -eq 0 ]
+    [ ! -e "$CLAUDE_TOWER_PROFILE_DIR/group-$gid" ]
+}
+
+@test "tower group profile: refuses an unusable profile" {
+    write_profile broken 'ANTHROPIC_API_KEY=sk-direct'
+    local gid
+    gid=$(TOWER_QUIET_ERRORS=1 "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group new deepgroup2 2>/dev/null)
+    run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group profile "$gid" broken
+    [ "$status" -eq 1 ]
+    [[ "$output" == *broken* ]]
+}
+
+@test "help, README and the tower skill say how to write and use profiles" {
+    run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" help
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"profile"*"KEY=VALUE"* ]]
+    [[ "$output" == *"@file:"* ]]
+    grep -q 'tower profile list' "$PROJECT_ROOT/README.md"
+    grep -q 'KEY=VALUE' "$PROJECT_ROOT/README.md"
+    grep -q '@file:' "$PROJECT_ROOT/README.md"
+    grep -q 'tower profile' "$PROJECT_ROOT/skills/tower/SKILL.md"
+    grep -q 'KEY=VALUE' "$PROJECT_ROOT/skills/tower/SKILL.md"
 }

@@ -162,6 +162,28 @@ profile_default() {
     printf '%s\n' "$PROFILE_DEFAULT"
 }
 
+# Every profile name, claude first then the .env files by name, into
+# PROFILE_NAMES. The Navigator's picker and `tower profile list` share this,
+# so their numbering and order cannot drift apart.
+declare -ga PROFILE_NAMES=()
+profile_names_set() {
+    local f name
+    PROFILE_NAMES=("$PROFILE_CLAUDE")
+    [[ -d "$TOWER_PROFILE_DIR" ]] || return 0
+    for f in "$TOWER_PROFILE_DIR"/*.env; do
+        [[ -f "$f" ]] || continue
+        name="${f##*/}"
+        name="${name%.env}"
+        [[ "$name" == "$PROFILE_CLAUDE" ]] && continue
+        [[ -n "$name" ]] || continue
+        PROFILE_NAMES+=("$name")
+    done
+    if ((${#PROFILE_NAMES[@]} > 1)); then
+        mapfile -t PROFILE_NAMES < <(printf '%s\n' "${PROFILE_NAMES[@]:1}" | LC_ALL=C sort)
+        PROFILE_NAMES=("$PROFILE_CLAUDE" "${PROFILE_NAMES[@]}")
+    fi
+}
+
 profile_default_write() {
     local name="$1" f="${TOWER_PROFILE_DIR}/default" tmp
     if ! profile_load "$name"; then

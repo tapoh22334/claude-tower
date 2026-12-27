@@ -257,6 +257,8 @@ _group_remove() {
         rm -f "${TOWER_METADATA_DIR}/${id}.group"
     done
     rm -f "${TOWER_METADATA_DIR}/${gid}.notices"
+    # The group's default profile record goes with it (#264).
+    profile_group_default_clear "$gid"
 }
 
 _group_join() {

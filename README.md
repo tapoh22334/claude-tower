@@ -79,6 +79,7 @@ highlighted session (resuming it first if it is dormant), `Escape` comes back.
 | `Escape` | Back to the list (from the right pane) |
 | `a` | Add a session — pick a running one, or start a new one (defaults to the cursor's project) |
 | `c` | Copy: a new session that continues this conversation (`claude --resume --fork-session`); the original is untouched |
+| `p` / `P` | Pick the session's profile / the default for new sessions (below) |
 | `D` | Unregister (the directory is left alone) |
 | `Tab` / `Shift-Tab` | Filter the list: All / Ask / Reply / Done (below) |
 | `v` | Switch the order: by project, or by group (below) |
@@ -281,6 +282,47 @@ conductor does with that is up to the session.
 
 `tower` lives at `tmux-plugin/scripts/tower.sh` (`make install` links it onto PATH). Removing a session only drops
 Tower's registry entry — the transcript survives, so `a` can re-add it.
+
+### Profiles
+
+A profile is a name for a set of environment variables Claude Code reads — the
+endpoint, model and credentials of a provider — so a session can run against a
+provider other than Claude without spending your Claude quota. The name is
+lowercase letters, digits, `-` or `_`, up to 16 characters; `claude` is
+reserved and sets nothing.
+
+Write each profile as `KEY=VALUE` lines in
+`~/.claude-tower/profiles/<name>.env`. Secret values (keys, tokens, passwords)
+must come from a file, never from the definition:
+
+```bash
+# ~/.claude-tower/profiles/example.env
+ANTHROPIC_BASE_URL=https://api.example.com/anthropic
+ANTHROPIC_MODEL=example-model
+ANTHROPIC_AUTH_TOKEN=@file:~/.config/example/token
+```
+
+A profile that sets `ANTHROPIC_BASE_URL` must set its own credential, and Tower
+drops Claude's own `ANTHROPIC_*` credentials before starting such a session.
+Key values never appear on screen, in the logs or in the session record;
+`tower profile list` shows only the name, the default mark, the endpoint, the
+model and why a definition is unusable.
+
+```bash
+tower profile list                 # every profile and its default mark
+tower profile default example      # new sessions start with example
+tower profile switch example --session <id>   # move a live session, keeping its talk
+tower group profile "Payments" example        # the group's default for new sessions
+
+tower open ~/working/foo --profile example    # start one session with it
+tower ask start ~/working/foo --profile example "where is ..."
+```
+
+The Navigator marks a non-claude session with `[name]` ahead of its title and
+shows `new: name` in the header while a default is set. `p` moves the session
+under the cursor to another profile (a dormant one only records it), `P` sets
+the default for new sessions, and `Ctrl-P` in the first-instruction prompt
+cycles the profile of the session being started.
 
 ### From the Claude app
 

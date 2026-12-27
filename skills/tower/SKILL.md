@@ -6,7 +6,7 @@ description: >-
   「これは foo プロジェクトで続けよう」「新しいプロジェクト bar を始めたい」
   「止まってるセッションある?」「payments のセッションに○○と伝えて」のように
   言ったとき、`tower rename` / `tower list --long|--json` / `tower restore` /
-  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` / `tower ask` / `tower group` を非対話で呼び、
+  `tower open` / `tower project new` / `tower capture` / `tower send` / `tower done` / `tower ask` / `tower group` / `tower profile` を非対話で呼び、
   結果を報告する。トリガー: セッション名 /
   名前を変えて / 全体の名前 / rename / リストア / 全部戻して / restore / ○○で続けて /
   別プロジェクトで / 移動して / 新しいプロジェクト / リポジトリを作って / project new /
@@ -14,6 +14,7 @@ description: >-
   完了にして / 終わったセッション / 完了したもの / done /
   ○○のプロジェクトに聞いて / 別のリポジトリについて質問 / ask /
   グループを作って / グループに入れて / 指揮者にして / group /
+  接続先を変えて / 別のプロバイダで / プロファイル / profile /
   tower。Navigator のキー操作とクイック指示(`:`)の代わりに使う。
 ---
 
@@ -47,6 +48,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 | 「終わったセッションある?」「完了したものを見せて」 | **完了したセッションを見る** | `$TOWER list --json --done` の `name` と `summary` を読み上げる |
 | 「foo では設定をどこで読んでいるか聞いて」、または自分の作業で別のプロジェクトのことを知りたいとき・小さな変更を頼みたいとき | **別のプロジェクトに質問する** | 下の「別のプロジェクトに質問する」の手順 |
 | 「payments のグループを作って」「このセッションを指揮者にして」「あのセッションもグループに入れて」 | **グループを扱う** | 下の「グループと指揮者」の手順 |
+| 「このセッションを別の接続先で動かして」「deepseek で続けて」「既定の接続先を変えて」 | **プロファイルを扱う** | 下の「プロファイル」の手順 |
 
 - `rename` は **今いるセッション**が対象になる(`TMUX_PANE` から解決)。Tower の
   pane の外で動いているときだけ `--session <id>` が要る(id は `tower list --long`)。
@@ -100,6 +102,26 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
   1 行を送る。本人が書いた文ではない。
 - MCP では、`list_groups`・`create_group`・`update_group`・`remove_group`・`set_session_group` と、`start_session` の
   `group`・`conductor` が同じ働きをする。MCP の `start_session` は呼び出し元が分からないため、自動ではグループに入らない。
+
+## プロファイル
+
+プロファイルは、接続先とモデルを決める環境変数の組に付けた名前である。Claude の利用枠を使わずに、
+別のプロバイダでセッションを動かすために使う。定義は `~/.claude-tower/profiles/<名前>.env` に
+`KEY=VALUE` を 1 行ずつ書く(秘密の値は `@file:<パス>` でファイルから読む。直接書くと使えない)。
+`claude` は予約済みで、何も設定しない。
+
+| すること | コマンド |
+|---|---|
+| プロファイルの一覧を見る | `$TOWER profile list`(既定に `*`。接続先・モデル・使えない理由も出る) |
+| 既定を変える | `$TOWER profile default "<名前>"`(名前を省くと今の既定を出す) |
+| 動いているセッションを移す | `$TOWER profile switch "<名前>" --session <id>`(会話は保たれる。作業中は `--force` が要る) |
+| 1 セッションだけ指定して始める | `$TOWER open <dir> --profile "<名前>" --prompt-file -` |
+| 質問を指定のプロファイルで | `$TOWER ask start <dir> --profile "<名前>" --question-file -` |
+| グループの既定を変える | `$TOWER group profile "<グループ>" "<名前>"`(`--clear` でなしに) |
+
+- 本人がプロファイル名だけを言ったときは、`$TOWER profile list` で名前を確かめる。`list` はキーの値を出さない。
+- 使えないプロファイル(秘密の値を直接書いたもの、接続先だけ指定して認証情報が無いもの)は、理由を 1 行で返して何も変えない。
+- MCP では、`start_session`・`ask_project` の `profile` が同じ働きをする。`list_sessions` は各セッションの `profile` を返す。
 
 ## 名前の付け方
 

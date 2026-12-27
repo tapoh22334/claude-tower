@@ -207,6 +207,8 @@ def _summary(s: dict[str, Any]) -> dict[str, Any]:
         # Which group the session is in ("" for none) and whether it conducts it (#239).
         "group": s.get("group", ""),
         "conductor": bool(s.get("conductor")),
+        # The provider profile the session runs with ("claude" when none, #264).
+        "profile": s.get("profile") or "claude",
         **_done(s),
     }
 
@@ -614,12 +616,15 @@ def list_projects(query: str = "") -> list[dict[str, Any]]:
     return out
 
 
-def start_session(project: str, prompt: str = "", group: str = "", conductor: bool = False) -> dict[str, Any]:
+def start_session(project: str, prompt: str = "", group: str = "", conductor: bool = False,
+                  profile: str = "") -> dict[str, Any]:
     """Start a new Claude session in a project directory, with an optional first prompt.
 
     project: a directory path, a name under ~/working, or the directory name of an existing session.
     group: name or id of the group the session joins; none when left out. conductor=true makes it
     that group's conductor.
+    profile: the provider profile to start with (its name; "claude" when left out, which also
+    applies the group's or the whole-Tower default). See tower profile list for the names.
     With a prompt, prompt_delivered says whether Claude took it. False with attention needs_approval
     means a start-up dialog (folder trust) is waiting for the user and the prompt is not sent yet.
     """
@@ -630,12 +635,13 @@ def start_session(project: str, prompt: str = "", group: str = "", conductor: bo
     where = ["--group", _group(group)["id"]] if group.strip() else ["--no-group"]
     if conductor:
         where.append("--conductor")
+    profile_arg = ["--profile", _typeable(profile).strip()] if profile.strip() else []
     if not prompt.strip():
-        session_id = _tower("open", directory, *where).strip()
+        session_id = _tower("open", directory, *where, *profile_arg).strip()
         return {"started": True, "id": session_id, "dir": directory, **_joined(session_id, group, conductor)}
     # --wait: Claude can stop at a start-up dialog before it takes the prompt
     # (the folder-trust question, #194); the caller must not think it went in.
-    out = _tower("open", directory, *where, "--prompt-file", "-", "--wait", stdin=_typeable(prompt)).split()
+    out = _tower("open", directory, *where, *profile_arg, "--prompt-file", "-", "--wait", stdin=_typeable(prompt)).split()
     session_id, outcome = out[0], (out[1] if len(out) > 1 else "timeout")
     result = {"started": True, "id": session_id, "dir": directory, "prompt_delivered": outcome == "delivered",
               **_joined(session_id, group, conductor)}
@@ -784,7 +790,7 @@ def _ask_wait(run_id: str, wait_seconds: int) -> dict[str, Any]:
 
 
 def ask_project(project: str, question: str, timeout_seconds: int = 300,
-                wait_seconds: int = ASK_WAIT_DEFAULT) -> dict[str, Any]:
+                wait_seconds: int = ASK_WAIT_DEFAULT, profile: str = "") -> dict[str, Any]:
     """Ask a throwaway Claude one question (or for one small change) in a project and return its answer.
 
     It may read and edit files; anything else needing approval is refused, never asked.
@@ -792,6 +798,7 @@ def ask_project(project: str, question: str, timeout_seconds: int = 300,
     Claude transcript is kept (session_id). Use it instead of send_to_session when
     you want something from another project. Needs no confirmation from the user.
     project: a directory path, a name under ~/working, or the directory name of an existing session.
+    profile: the provider profile to run with (its name; the whole-Tower default when left out).
     timeout_seconds: the run's time limit (1 to 900); past it the answer so far comes back as state=timeout.
     wait_seconds: how long this call waits (0 to 300). If the answer is not in by then, done=false:
     call wait_for_ask with the id.
@@ -800,8 +807,9 @@ def ask_project(project: str, question: str, timeout_seconds: int = 300,
         raise ToolError("The question is empty")
     directory = _project_dir(project)
     limit = max(1, min(int(timeout_seconds), 900))
+    profile_arg = ["--profile", _typeable(profile).strip()] if profile.strip() else []
     run_id = _tower("ask", "start", directory, "--timeout", str(limit), "--question-file", "-",
-                    stdin=question).strip()
+                    *profile_arg, stdin=question).strip()
     return _ask_wait(run_id, wait_seconds)
 
 
