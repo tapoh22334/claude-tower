@@ -60,6 +60,8 @@ source "$SCRIPT_DIR/../lib/nav/nav-start.sh"
 source "$SCRIPT_DIR/../lib/nav/nav-search.sh"
 # shellcheck source=../lib/nav/nav-jump.sh
 source "$SCRIPT_DIR/../lib/nav/nav-jump.sh"
+# shellcheck source=../lib/nav/nav-profile.sh
+source "$SCRIPT_DIR/../lib/nav/nav-profile.sh"
 source "$SCRIPT_DIR/../lib/nav/nav-quick-cmd.sh"
 # shellcheck source=../lib/nav/nav-newprompt.sh
 source "$SCRIPT_DIR/../lib/nav/nav-newprompt.sh"

@@ -400,11 +400,17 @@ render_list() {
     # Header with focus indicator
     # The search note sits on the header line: the footer has no room left
     # beside the key list, and the header is where the eye returns anyway.
-    local search_note="" header_line footer_line
+    # The new-session profile note ("new: <name>", #264) is dropped rather
+    # than wrapped when the pane is too narrow for it.
+    local search_note="" header_line footer_line new_note="" new_note_w=0
     if _search_status "$selected_index"; then
         search_note="  ${NAV_C_ACCENT}${NAV_SEARCH_STATUS}${NAV_C_NORMAL}"
     fi
-    header_line="${NAV_C_HEADER}Sessions${NAV_C_NORMAL} ${focus_indicator}${search_note}"
+    profile_default_set
+    if [[ "$PROFILE_DEFAULT" != "$PROFILE_CLAUDE" ]]; then
+        new_note="  ${NAV_C_DIM}new: ${PROFILE_DEFAULT}${NAV_C_NORMAL}"
+        new_note_w=$((7 + ${#PROFILE_DEFAULT}))
+    fi
     # The quick command's status mark at the right end (#147). The width is
     # the pane's, capped like the list (not _content_width: its 50-cell floor
     # is wider than a narrow list pane, and the header wrapped there). The
@@ -412,23 +418,38 @@ render_list() {
     # (Docker, CI) counts "─" as three, and str_display_width counts it, ⠋,
     # ✓ and ✗ as two, while tmux draws each in one cell. With a search note
     # (free text, possibly wide) the mark just follows it.
-    local cols header_rows=""
+    local cols header_rows="" base_w=17 search_w=0 mark="" mark_w=0 minpad=0
     cols=$NAV_TERM_COLS
+    [[ "$focus" != list ]] && base_w=16 # "Sessions " + "[─────]"
+    if [[ -n "$search_note" ]]; then
+        _strip_ansi_into "$search_note"
+        _str_display_width_set "$NAV_STRIPPED"
+        search_w=$STR_DISPLAY_W
+    fi
     if _quick_cmd_mark "${SPINNER_FRAMES[$((SPIN_TICK % ${#SPINNER_FRAMES[@]}))]}"; then
-        local width=$cols base_w=17 pad=2
+        mark="$NAV_QUICK_CMD_MARK"
+        mark_w=$NAV_QUICK_CMD_MARK_W
+        minpad=2
+        [[ -z "$search_note" ]] && minpad=1
+    fi
+    # The note stays only when the whole header still fits on one row.
+    if [[ -n "$new_note" ]] && ((base_w + new_note_w + search_w + minpad + mark_w > cols)); then
+        new_note=""
+        new_note_w=0
+    fi
+    header_line="${NAV_C_HEADER}Sessions${NAV_C_NORMAL} ${focus_indicator}${new_note}${search_note}"
+    if [[ -n "$mark" ]]; then
+        local width=$cols pad=2
         ((width > NAV_MAX_WIDTH)) && width=$NAV_MAX_WIDTH
-        [[ "$focus" != list ]] && base_w=16 # "Sessions " + "[─────]"
         if [[ -z "$search_note" ]]; then
-            pad=$((width - 1 - base_w - NAV_QUICK_CMD_MARK_W))
+            pad=$((width - 1 - base_w - new_note_w - mark_w))
             ((pad < 1)) && pad=1
-            ((base_w + pad + NAV_QUICK_CMD_MARK_W <= cols)) && header_rows=1
         fi
         printf -v pad '%*s' "$pad" ''
-        header_line+="${pad}${NAV_QUICK_CMD_MARK}"
+        header_line+="${pad}${mark}"
+        ((base_w + new_note_w + search_w + pad + mark_w <= cols)) && header_rows=1
     elif [[ -z "$search_note" ]]; then
-        local base_w=17
-        [[ "$focus" != list ]] && base_w=16
-        ((base_w <= cols)) && header_rows=1
+        ((base_w + new_note_w <= cols)) && header_rows=1
     fi
 
     # Footer with keybindings (compact). While `/` is open the footer is the
@@ -439,6 +460,8 @@ render_list() {
         footer_line="${NAV_C_ACCENT}${NAV_QUICK_CMD_FOOTER}${NAV_C_NORMAL}"
     elif _newp_footer; then
         footer_line="${NAV_C_ACCENT}${NAV_NEWP_FOOTER}${NAV_C_NORMAL}"
+    elif _profile_pick_footer; then
+        footer_line="${NAV_C_ACCENT}${NAV_PROFILE_FOOTER}${NAV_C_NORMAL}"
     elif [[ -n "${NAV_JUMP_ACTIVE:-}" ]]; then
         footer_line="${NAV_C_ACCENT}jump: type the two letters shown  Esc:cancel${NAV_C_NORMAL}"
     elif [[ -n "${NAV_FOOT_MSG:-}" ]]; then
@@ -668,7 +691,7 @@ show_help() {
     echo "    v          List by project or by group;  t  Tile (all at once)"
     echo "    : text     Run text as a Claude instruction in the background;"
     echo "               ↑/↓ history, result on the right   :q quit   ? this help"
-    echo ""
+    echo "    p / P      Move the session's profile / set the default for new ones"
     # Keep the help under 24 rows total: at 24 printed lines the final
     # newline scrolls the title off a default-size terminal.
     # Keep it within 80 columns: a wrapped line pushes the title off a 24-row
