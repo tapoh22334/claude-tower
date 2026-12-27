@@ -42,7 +42,7 @@ if [[ "$name" != "$PROFILE_CLAUDE" ]]; then
     done
     if ((base)); then
         # Claude's own credentials must not reach the profile's endpoint.
-        unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS
+        unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS CLAUDE_CODE_OAUTH_TOKEN
     fi
     vars=""
     for i in "${!PROFILE_VARS_NAMES[@]}"; do

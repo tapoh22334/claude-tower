@@ -623,8 +623,8 @@ def start_session(project: str, prompt: str = "", group: str = "", conductor: bo
     project: a directory path, a name under ~/working, or the directory name of an existing session.
     group: name or id of the group the session joins; none when left out. conductor=true makes it
     that group's conductor.
-    profile: the provider profile to start with (its name; "claude" when left out, which also
-    applies the group's or the whole-Tower default). See tower profile list for the names.
+    profile: name of the provider profile to start with. Left out: the group's default, then the
+    whole-Tower default, then claude. Pass "claude" to be sure of Claude.
     With a prompt, prompt_delivered says whether Claude took it. False with attention needs_approval
     means a start-up dialog (folder trust) is waiting for the user and the prompt is not sent yet.
     """

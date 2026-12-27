@@ -273,8 +273,19 @@ is_nav_session_exists() {
 }
 
 # Run command on Navigator server
+#
+# The call that starts this server gives it the caller's environment, which in
+# a profile session holds the resolved key (#264).
 nav_tmux() {
-    tmux -L "$TOWER_NAV_SOCKET" "$@"
+    if [[ -z "${CLAUDE_TOWER_PROFILE+x}${CLAUDE_TOWER_PROFILE_VARS+x}" ]]; then
+        tmux -L "$TOWER_NAV_SOCKET" "$@"
+        return
+    fi
+    (
+        # shellcheck disable=SC2086  # a list of names profile-exec.sh made
+        unset ${CLAUDE_TOWER_PROFILE_VARS:-} CLAUDE_TOWER_PROFILE CLAUDE_TOWER_PROFILE_VARS
+        tmux -L "$TOWER_NAV_SOCKET" "$@"
+    )
 }
 
 # Execute tmux command on SESSION server (for Claude Code sessions)
@@ -363,32 +374,23 @@ _is_claude_bash_tool_var() {
     return 1
 }
 
-# Is $1 a variable a profile session set for itself? The list is exported by
-# scripts/profile-exec.sh; outside a profile session there is none. These are
-# one session's, and must never reach a session that one starts.
-_is_profile_env_var() {
-    [[ "$1" == CLAUDE_TOWER_PROFILE || "$1" == CLAUDE_TOWER_PROFILE_VARS ]] && return 0
-    local v
-    for v in ${CLAUDE_TOWER_PROFILE_VARS:-}; do
-        [[ "$1" == "$v" ]] && return 0
-    done
-    return 1
-}
-
 # A server started before #165 / #167 were fixed may still hold Claude's or
 # Tower's control variables in its global environment; remove them so the
-# next pane starts clean.
+# next pane starts clean. A profile's variables go only by the list the server
+# itself holds: by the caller's list, a value the user set under the same name
+# would be deleted for every later session (#264).
 _scrub_session_server_env() {
-    local line name from_claude=""
+    local line name from_claude="" profile_vars=" CLAUDE_TOWER_PROFILE CLAUDE_TOWER_PROFILE_VARS "
     local -a names=()
     while IFS= read -r line; do
         [[ "$line" == -* ]] && continue
         names+=("${line%%=*}")
         [[ "${line%%=*}" == CLAUDECODE ]] && from_claude=1
+        [[ "${line%%=*}" == CLAUDE_TOWER_PROFILE_VARS ]] && profile_vars+="${line#*=} "
     done < <(session_tmux show-environment -g 2>/dev/null)
     for name in "${names[@]}"; do
         if _is_claude_session_var "$name" || _is_tower_control_var "$name" ||
-            _is_profile_env_var "$name" ||
+            [[ "$profile_vars" == *" $name "* ]] ||
             { [[ -n "$from_claude" ]] && _is_claude_bash_tool_var "$name"; }; then
             session_tmux set-environment -g -u "$name" 2>/dev/null || true
         fi
@@ -2236,7 +2238,11 @@ start_claude_session() {
     # Check the profile before anything is created: an unusable one must
     # leave no tmux session behind and not fall back to claude (REQ-012-003).
     if ! profile_load "$profile"; then
-        handle_error "$PROFILE_ERR"
+        if [[ "$mode" == new ]]; then
+            handle_error "$PROFILE_ERR (--profile claude starts it with Claude)"
+        else
+            handle_error "$PROFILE_ERR (tower profile switch can change the session's profile)"
+        fi
         return 1
     fi
 
@@ -2347,16 +2353,18 @@ start_claude_session() {
 
 # Wait for the new pane's shell, clear it, and type command $2 into session
 # $1. Split from start_claude_session so the wait can run in the background.
+# $3, optional: the pane to type into, for a session that may have another
+# window in front.
 _type_claude_command() {
-    local session_id="$1" claude_cmd="$2"
-    _wait_for_shell_ready "$session_id"
-    session_tmux send-keys -t "$session_id" C-l || return 1
-    _wait_for_shell_ready "$session_id"
+    local session_id="$1" claude_cmd="$2" target="${3:-$1}"
+    _wait_for_shell_ready "$target"
+    session_tmux send-keys -t "$target" C-l || return 1
+    _wait_for_shell_ready "$target"
     # C-u drops anything already on the line: with the wait in the
     # background, the user can enter the pane and type before this runs, and
     # the command would be appended to their text.
-    session_tmux send-keys -t "$session_id" C-u || return 1
-    session_tmux send-keys -t "$session_id" "$claude_cmd" C-m
+    session_tmux send-keys -t "$target" C-u || return 1
+    session_tmux send-keys -t "$target" "$claude_cmd" C-m
 }
 
 # Restore a dormant session (resume in its jsonl-derived launch cwd).

@@ -97,7 +97,7 @@ write_profile() {
     local rc=0
     profile_load deepseek || rc=$?
     [ "$rc" -eq 1 ]
-    [[ "$PROFILE_ERR" == *"NOT A VAR"* ]]
+    [[ "$PROFILE_ERR" == *"line 1 "*"variable name"* ]]
 }
 
 @test "profile_load: ANTHROPIC_BASE_URL without auth fails; with auth passes" {
@@ -152,7 +152,8 @@ write_profile() {
     [ "$?" -eq 0 ]
     [ "$PROFILE_OF" = deepseek ]
     profile_save "$sid" claude
-    ! profile_of_set "$sid"
+    run profile_of_set "$sid"
+    [ "$status" -eq 1 ]
     profile_save "$sid" deepseek
     save_metadata "$sid"
     delete_metadata "$sid"

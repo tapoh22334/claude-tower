@@ -163,6 +163,11 @@ _compose_row() {
     # trailing space, and a row one cell too wide wraps and scrolls the frame.
     local budget=$((width - left - 1))
     ((budget < 10)) && budget=10
+    # Colour codes take no cells but are counted by the cut below.
+    if [[ "$label" == *$'\033'* ]]; then
+        _strip_ansi_into "$label"
+        budget=$((budget + ${#label} - ${#NAV_STRIPPED}))
+    fi
     _truncate_display_set "$label" "$budget"
 
     printf '%s %s%s\n' "$icon" "$col" "$TRUNCATED"

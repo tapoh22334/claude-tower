@@ -175,8 +175,11 @@ _cmd_switch() {
         return 0
     fi
 
-    local text="" cwd=""
-    text=$(session_tmux capture-pane -e -p -t "=${id}:^" 2>/dev/null) || text=""
+    # Two captures: the attention patterns are written for plain text, and
+    # telling typed text from the grey suggestion needs the colours.
+    local text="" coloured="" cwd=""
+    text=$(session_tmux capture-pane -p -t "=${id}:^" 2>/dev/null) || text=""
+    coloured=$(session_tmux capture-pane -e -p -t "=${id}:^" 2>/dev/null) || coloured=""
     cwd=$(session_tmux display-message -p -t "${id}:^" '#{pane_current_path}' 2>/dev/null) || cwd=""
 
     if ((!force)); then
@@ -189,7 +192,7 @@ _cmd_switch() {
                 _switch_refuse "Still working — wait, or: tower profile switch $name --session $id --force"
                 ;;
         esac
-        if pane_input_set "$text" && [[ -n "${PANE_INPUT//[[:space:]]/}" ]]; then
+        if pane_input_set "$coloured" && [[ -n "${PANE_INPUT//[[:space:]]/}" ]]; then
             _switch_refuse "Unsent text in its input — send or clear it first"
         fi
     fi
@@ -199,41 +202,62 @@ _cmd_switch() {
     local resume_id old_pid=""
     resume_id=$(live_claude_id "$id")
     old_pid=$(conversation_running_pid "$resume_id")
+    # r and restore type the launch command from the background, seconds after
+    # the tmux session appears. Switching in that gap would type a second one.
+    if [[ -z "$old_pid" ]]; then
+        local created now
+        created=$(session_tmux display-message -p -t "${id}:^" '#{session_created}' 2>/dev/null) || created=0
+        printf -v now '%(%s)T' -1
+        if ((now - ${created:-0} < 15)); then
+            _switch_refuse "It is still starting — try again in a few seconds"
+        fi
+    fi
 
     local program
     if ! program=$(_resolve_tower_program); then
         handle_error "Cannot find ${TOWER_PROGRAM%% *} on PATH or in ~/.local/bin (set CLAUDE_TOWER_PROGRAM to its full path)"
         exit 1
     fi
-    hook_state_clear "$id"
     session_hooks_flag_set
     local claude_cmd
     if find_session_jsonl "$resume_id" >/dev/null; then
         claude_cmd="$program$HOOKS_FLAG --resume $resume_id"
     else
-        # No conversation yet: start the same id afresh.
-        claude_cmd="$program$HOOKS_FLAG --session-id ${id#tower_}"
+        # No conversation yet: start the same id afresh. After a /clear that
+        # is the live id; the row's own id already has a transcript.
+        claude_cmd="$program$HOOKS_FLAG --session-id $resume_id"
     fi
     local pane_cmd
     pane_cmd=$(profile_launch_cmd "$name" "$claude_cmd")
 
+    # From here on a failure puts the old record back, so the row never names
+    # a profile the session does not run with.
+    local old_profile="$PROFILE_CLAUDE"
+    profile_of_set "$id" && old_profile="$PROFILE_OF"
     if ! profile_save "$id" "$name"; then
         _switch_refuse "Could not save the session's profile"
     fi
 
     if ! session_tmux respawn-pane -k -t "${id}:^" 2>/dev/null; then
+        profile_save "$id" "$old_profile" || true
         _switch_refuse "Could not restart the session's pane"
     fi
+    hook_state_clear "$id"
     # Wait for the old claude to be gone: resuming before it dies would let
     # two processes write one transcript (#176).
     if [[ -n "$old_pid" ]]; then
         local i
-        for ((i = 0; i < 50; i++)); do
+        for ((i = 0; i < 100; i++)); do
             kill -0 "$old_pid" 2>/dev/null || break
             sleep 0.1
         done
+        if kill -0 "$old_pid" 2>/dev/null; then
+            profile_save "$id" "$old_profile" || true
+            _switch_refuse "The conversation is still running as pid $old_pid — end it, then switch again"
+        fi
     fi
-    if ! _type_claude_command "$id" "$pane_cmd"; then
+    if ! _type_claude_command "$id" "$pane_cmd" "${id}:^"; then
+        profile_save "$id" "$old_profile" || true
         _switch_refuse "The session's pane restarted, but claude could not be started"
     fi
     (exec "$TOWER_TRUST_WATCH" "$id" "$cwd") </dev/null >/dev/null 2>&1 &

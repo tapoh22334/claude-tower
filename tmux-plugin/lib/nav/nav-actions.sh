@@ -259,6 +259,7 @@ handle_project_key() {
             local gid=""
             [[ "${NAV_GROUP_ARGS[0]:-}" == --group ]] && gid="${NAV_GROUP_ARGS[1]}"
             NAV_NEWP_PROFILE=$(profile_resolve_new "" "$gid" 0)
+            profile_names_set # the prompt offers ^P only when there is a choice
             new_session_prompt "$index" "$dir" "$group" || return 0
             new_session_in_project "$dir" "$NAV_NEWP_FILE"
             _return_from_subflow

@@ -17,6 +17,10 @@ _TOWER_PROFILES_LOADED=1
 
 TOWER_PROFILE_DIR="${CLAUDE_TOWER_PROFILE_DIR:-$HOME/.claude-tower/profiles}"
 readonly PROFILE_CLAUDE="claude"
+# Stands for a recorded name that is empty, unreadable or not a name. It is
+# never usable (profile_load refuses it), so a damaged record stops a start
+# instead of quietly meaning claude.
+readonly PROFILE_DAMAGED="?"
 
 # Where a session's chosen profile is remembered, next to its metadata.
 TOWER_PROFILE_META_DIR="${TOWER_METADATA_DIR:-$HOME/.claude-tower/metadata}"
@@ -33,6 +37,19 @@ profile_name_valid() { [[ "$1" =~ ^[a-z0-9_-]{1,16}$ ]]; }
 profile_file() {
     [[ "$1" == "$PROFILE_CLAUDE" ]] && return 0
     printf '%s/%s.env\n' "$TOWER_PROFILE_DIR" "$1"
+}
+
+# Read the name recorded in file $1 into PROFILE_RECORDED. 1 when there is no
+# such file; a file that holds no valid name gives PROFILE_DAMAGED. No fork.
+PROFILE_RECORDED=""
+_profile_recorded_set() {
+    PROFILE_RECORDED=""
+    [[ -e "$1" ]] || return 1
+    # A last line without a newline makes read return 1 with the name read.
+    { IFS= read -r PROFILE_RECORDED <"$1" || true; } 2>/dev/null
+    PROFILE_RECORDED="${PROFILE_RECORDED//[[:space:]]/}"
+    profile_name_valid "$PROFILE_RECORDED" || PROFILE_RECORDED="$PROFILE_DAMAGED"
+    return 0
 }
 
 # Secret-like variables may only take their value from a file (REQ-012-003).
@@ -61,6 +78,10 @@ profile_load() {
     PROFILE_VARS_VALUES=()
     [[ -n "$name" ]] || { PROFILE_ERR="no profile name"; return 1; }
     [[ "$name" == "$PROFILE_CLAUDE" ]] && return 0
+    if [[ "$name" == "$PROFILE_DAMAGED" ]]; then
+        PROFILE_ERR="the recorded profile name is empty or damaged"
+        return 1
+    fi
     if ! profile_name_valid "$name"; then
         PROFILE_ERR="not a valid profile name: $name"
         return 1
@@ -70,16 +91,18 @@ profile_load() {
     [[ -f "$file" ]] || { PROFILE_ERR="profile not found: $file"; return 1; }
     [[ -r "$file" ]] || { PROFILE_ERR="profile not readable: $file"; return 1; }
 
-    local line key value src content
+    local line key value src content n=0
     while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
         line="${line%$'\r'}"
         [[ -n "${line//[[:space:]]/}" ]] || continue
         [[ "${line#"${line%%[![:space:]]*}"}" == \#* ]] && continue
         key="${line%%=*}"
-        [[ "$key" == "$line" ]] && { PROFILE_ERR="not KEY=VALUE in $file"; return 1; }
+        [[ "$key" == "$line" ]] && { PROFILE_ERR="line $n is not KEY=VALUE in $file"; return 1; }
         value="${line#*=}"
         if [[ ! "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-            PROFILE_ERR="not a variable name: $key in $file"
+            # Not the text itself: a key pasted alone can hold a "=" too.
+            PROFILE_ERR="line $n does not start with a variable name in $file"
             return 1
         fi
         if [[ "$value" == @file:* ]]; then
@@ -147,14 +170,9 @@ profile_field() {
 # The whole-Tower default, into PROFILE_DEFAULT (claude when nothing is set).
 PROFILE_DEFAULT="$PROFILE_CLAUDE"
 profile_default_set() {
-    local f="${TOWER_PROFILE_DIR}/default" d=""
     PROFILE_DEFAULT="$PROFILE_CLAUDE"
-    [[ -f "$f" ]] || return 0
-    IFS= read -r d <"$f" 2>/dev/null || d=""
-    d="${d//[[:space:]]/}"
-    if [[ "$d" == "$PROFILE_CLAUDE" ]] || profile_name_valid "$d"; then
-        PROFILE_DEFAULT="$d"
-    fi
+    _profile_recorded_set "${TOWER_PROFILE_DIR}/default" || return 0
+    PROFILE_DEFAULT="$PROFILE_RECORDED"
 }
 
 profile_default() {
@@ -203,12 +221,9 @@ profile_default_write() {
 # A group's default, into PROFILE_GROUP_DEFAULT ("" when none).
 PROFILE_GROUP_DEFAULT=""
 profile_group_default_set() {
-    local f="${TOWER_PROFILE_DIR}/group-$1" d=""
     PROFILE_GROUP_DEFAULT=""
-    [[ -f "$f" ]] || return 0
-    IFS= read -r d <"$f" 2>/dev/null || d=""
-    d="${d//[[:space:]]/}"
-    profile_name_valid "$d" && PROFILE_GROUP_DEFAULT="$d"
+    _profile_recorded_set "${TOWER_PROFILE_DIR}/group-$1" || return 0
+    PROFILE_GROUP_DEFAULT="$PROFILE_RECORDED"
 }
 
 profile_group_default() {
@@ -265,15 +280,13 @@ profile_new_set() {
 # ----------------------------------------------------------------------------
 
 # The profile a session is recorded to run with, into PROFILE_OF ("" and
-# failure when none: that is `claude`). No fork: the list build calls this
-# once per row.
+# failure when none: that is `claude`; PROFILE_DAMAGED when the record cannot
+# be read). No fork: the list build calls this once per row.
 PROFILE_OF=""
 profile_of_set() {
     PROFILE_OF=""
-    local f="${TOWER_PROFILE_META_DIR}/$1.profile"
-    [[ -f "$f" ]] || return 1
-    IFS= read -r PROFILE_OF <"$f" 2>/dev/null || PROFILE_OF=""
-    [[ -n "$PROFILE_OF" ]] || return 1
+    _profile_recorded_set "${TOWER_PROFILE_META_DIR}/$1.profile" || return 1
+    PROFILE_OF="$PROFILE_RECORDED"
 }
 
 # Record profile $2 ("" or claude = none) for session $1, atomically.

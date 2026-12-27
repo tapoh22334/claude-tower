@@ -137,6 +137,14 @@ fi
 
 group_choose_new "$GROUP" "$NO_GROUP" "$CONDUCTOR" || exit 1
 
+# Before the directory exists: a mistyped name would otherwise leave a project
+# behind that the retry stops at.
+profile_new_set
+if ! profile_load "$PROFILE_NEW"; then
+    handle_error "$PROFILE_ERR (--profile claude starts it with Claude)"
+    exit 1
+fi
+
 # Everything is validated; now take the prompt (stdin may be involved).
 PROMPT_TMP=$(prompt_to_file "$PROMPT" "$PROMPT_FILE") || exit 1
 

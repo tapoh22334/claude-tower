@@ -115,7 +115,7 @@ cmd_start() {
         profile=$(profile_default)
     fi
     if ! profile_load "$profile"; then
-        printf 'tower ask: %s\n' "$PROFILE_ERR" >&2
+        printf 'tower ask: %s (--profile claude asks Claude)\n' "$PROFILE_ERR" >&2
         exit 1
     fi
 
@@ -135,7 +135,10 @@ cmd_start() {
     printf '%s\n' "$question" >"$run/question"
     printf '%s\n' "$dir" >"$run/dir"
     printf '%s\n' "$limit" >"$run/timeout"
-    printf '%s\n' "$profile" >"$run/profile"
+    if ! printf '%s\n' "$profile" >"$run/profile"; then
+        echo "tower ask: cannot write under $run" >&2
+        exit 1
+    fi
     date +%s >"$run/started"
     # Its own session (setsid) and no inherited descriptors, so the caller
     # neither waits for it nor stops it by exiting.

@@ -304,6 +304,8 @@ ANTHROPIC_AUTH_TOKEN=@file:~/.config/example/token
 
 A profile that sets `ANTHROPIC_BASE_URL` must set its own credential, and Tower
 drops Claude's own `ANTHROPIC_*` credentials before starting such a session.
+Prefer `ANTHROPIC_AUTH_TOKEN` for the credential: Claude Code asks before it uses an
+`ANTHROPIC_API_KEY` it finds in the environment.
 Key values never appear on screen, in the logs or in the session record;
 `tower profile list` shows only the name, the default mark, the endpoint, the
 model and why a definition is unusable.

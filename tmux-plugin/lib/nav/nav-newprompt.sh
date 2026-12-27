@@ -24,13 +24,14 @@ NAV_NEWP_PROFILE="" # the profile the session will start with (nav-profile.sh)
 _newp_footer() {
     NAV_NEWP_FOOTER=""
     [[ $NAV_NEWP_PROMPT -eq 1 ]] || return 1
-    local room=36 tag=""
+    local room=36 tag="" keys="↵:start esc:cancel"
     if [[ "$NAV_NEWP_NAME" == *" → "* ]]; then room=20; fi
     if [[ -n "$NAV_NEWP_PROFILE" && "$NAV_NEWP_PROFILE" != "$PROFILE_CLAUDE" ]]; then
-        tag="[${NAV_NEWP_PROFILE}] "
+        tag=" [${NAV_NEWP_PROFILE}]"
     fi
+    ((${#PROFILE_NAMES[@]} > 1)) && keys="↵:start ^P:profile esc:cancel"
     _quick_cmd_tail "$NAV_NEWP_INPUT" "$room"
-    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}${tag}❯ ${QUICK_CMD_TAIL}▏  ↵:start ^P:profile esc:cancel"
+    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}${tag}❯ ${QUICK_CMD_TAIL}▏  ${keys}"
     return 0
 }
 

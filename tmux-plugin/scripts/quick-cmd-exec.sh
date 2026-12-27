@@ -84,6 +84,9 @@ rc=0
 (
     cd "$cwd" || exit 1
     unset TMUX TMUX_PANE
+    # Nor a profile's variables: this always runs with Claude (#264).
+    # shellcheck disable=SC2086  # a list of names profile-exec.sh made
+    unset ${CLAUDE_TOWER_PROFILE_VARS:-} CLAUDE_TOWER_PROFILE CLAUDE_TOWER_PROFILE_VARS
     export CLAUDE_TOWER_DIR="${SCRIPT_DIR%/scripts}"
     # What it sends to a session is the person's own instruction (#242).
     export CLAUDE_TOWER_SENDER=owner

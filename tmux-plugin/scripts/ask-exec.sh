@@ -48,7 +48,8 @@ profile=""
 _ask_read "$run/dir" && cwd="$ASK_LINE"
 _ask_read "$run/timeout" && limit="$ASK_LINE"
 _ask_read "$run/profile" && profile="$ASK_LINE"
-[[ -n "$profile" ]] || profile="$PROFILE_CLAUDE"
+# Never claude by default: the wrapper refuses the run instead.
+[[ -n "$profile" ]] || profile="$PROFILE_DAMAGED"
 [[ "$limit" =~ ^[0-9]+$ ]] || limit=$ASK_TIMEOUT_DEFAULT
 # The wrapper reads the profile's values; the run only carries its name.
 profile_exec="$TOWER_PROFILE_EXEC"

@@ -72,7 +72,7 @@ profile_pick_open() {
         profile_default_set
         NAV_PROFILE_PICK_MARK="$PROFILE_DEFAULT"
     else
-        NAV_PROFILE_PICK_MARK=""
+        NAV_PROFILE_PICK_MARK="$PROFILE_CLAUDE"
         profile_of_set "$id" && NAV_PROFILE_PICK_MARK="$PROFILE_OF"
     fi
     while true; do
@@ -160,8 +160,11 @@ profile_pick_move() {
             return 0
             ;;
     esac
+    profile_of_set "$id" && cur="$PROFILE_OF"
+    [[ -n "$cur" ]] || cur="$PROFILE_CLAUDE"
     profile_names_set
-    if ((${#PROFILE_NAMES[@]} < 2)); then
+    # A session whose definition was removed can still move back to claude.
+    if ((${#PROFILE_NAMES[@]} < 2)) && [[ "$cur" == "$PROFILE_CLAUDE" ]]; then
         _nav_hint 'No other profile — see "tower profile list" to add one'
         return 0
     fi
@@ -172,23 +175,22 @@ profile_pick_move() {
     fi
     name="$NAV_PROFILE_PICK_CHOICE"
     [[ -n "$name" ]] || return 0
-    profile_of_set "$id" && cur="$PROFILE_OF"
-    [[ -n "$cur" ]] || cur="$PROFILE_CLAUDE"
     if [[ "$name" == "$cur" ]]; then
         return 0
     fi
-    if [[ "$state" == dormant ]]; then
-        profile_save "$id" "$name" || { _nav_hint "✗ Could not save the session's profile"; return 0; }
-        _mark_session_profile "$id" || true
-        _settle_after_change "$index" >/dev/null
-        _nav_hint "Will start with $name"
-        return 0
-    fi
-    # Live: the same switch as `tower profile switch` (the subprocess does the
-    # safety checks, respawns the pane, waits for the old claude and resumes).
+    # The same switch as `tower profile switch`, dormant rows too: it reads the
+    # state again, which may have changed while the picker was open. It holds
+    # the key loop for a few seconds, so say so, and drop the keys typed
+    # meanwhile rather than replay them onto the list.
+    printf '\n  %sMoving to %s…%s\n' "$NAV_C_DIM" "$name" "$NAV_C_NORMAL"
     out=$(TOWER_QUIET_ERRORS=1 "$SCRIPT_DIR/profile.sh" switch "$name" --session "$id" 2>&1) || rc=$?
+    _drop_typed_ahead
     if ((rc == 0)); then
-        _mark_session_starting "$id" || true
+        if [[ "$out" == "Will start with "* ]]; then
+            _mark_session_profile "$id" || true
+        else
+            _mark_session_starting "$id" || true
+        fi
         _settle_after_change "$index" >/dev/null
         _nav_hint "$out"
     else

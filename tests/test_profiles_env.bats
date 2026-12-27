@@ -77,6 +77,7 @@ EOF
     [[ "$g" != *marker-secret-98765* ]]
     local screen
     screen=$(TMUX= tmux -L "$CLAUDE_TOWER_SESSION_SOCKET" capture-pane -p -t "$SID" 2>/dev/null)
+    [[ "$screen" == *profile-exec.sh* ]]
     [[ "$screen" != *marker-secret-98765* ]]
     [[ ! -s "$CLAUDE_TOWER_METADATA_DIR/tower.log" ]] || ! grep -q marker-secret-98765 "$CLAUDE_TOWER_METADATA_DIR/tower.log"
     ! grep -rq marker-secret-98765 "$CLAUDE_TOWER_METADATA_DIR"
