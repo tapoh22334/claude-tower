@@ -114,13 +114,15 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 |---|---|
 | プロファイルの一覧を見る | `$TOWER profile list`(既定に `*`。接続先・モデル・使えない理由も出る) |
 | 既定を変える | `$TOWER profile default "<名前>"`(名前を省くと今の既定を出す) |
-| 動いているセッションを移す | `$TOWER profile switch "<名前>" --session <id>`(会話は保たれる。作業中は `--force` が要る) |
+| 動いているセッションを移す | `$TOWER profile switch "<名前>" --session <id>`(会話は保たれる。作業中は `--force` が必要である) |
 | 1 セッションだけ指定して始める | `$TOWER open <dir> --profile "<名前>" --prompt-file -` |
 | 質問を指定のプロファイルで | `$TOWER ask start <dir> --profile "<名前>" --question-file -` |
 | グループの既定を変える | `$TOWER group profile "<グループ>" "<名前>"`(`--clear` でなしに) |
 
 - 本人がプロファイル名だけを言ったときは、`$TOWER profile list` で名前を確かめる。`list` はキーの値を出さない。
 - 使えないプロファイル(秘密の値を直接書いたもの、接続先だけ指定して認証情報が無いもの)は、理由を 1 行で返して何も変えない。
+- 乗り換えると、Claude が読んだファイルの内容を含む会話の全体が、移す先の事業者に渡る。`switch` は、本人が移すように言ったときだけ実行する。Claude Code が出すアカウントの確認には、Tower が答える。
+- 「It runs in Claude's Code Mode」と断られた会話は移せない(`--force` でも同じ)。`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0` を書いたプロファイルで開始した会話だけを、あとから移せる。
 - MCP では、`start_session`・`ask_project` の `profile` が同じ働きをする。`list_sessions` は各セッションの `profile` を返す。
 
 ## 名前の付け方
