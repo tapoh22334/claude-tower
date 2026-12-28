@@ -66,7 +66,7 @@ _cmd_list() {
         if ! profile_load "$name"; then
             reason="$PROFILE_ERR"
         else
-            endpoint=$(profile_field ANTHROPIC_BASE_URL) || endpoint=""
+            endpoint=$(profile_endpoint)
             model=$(profile_model)
         fi
         mark=""
@@ -168,9 +168,23 @@ _cmd_switch() {
             ;;
     esac
 
+    # The conversation the row stands for: the live one, or the last seen live.
+    build_live_id_map
+    local resume_id jsonl
+    resume_id=$(live_claude_id "$id")
+    jsonl=$(find_session_jsonl "$resume_id") || jsonl=""
+    # --force does not help here: claude itself would refuse the resume.
+    if [[ -n "$jsonl" ]] && ! profile_can_resume "$jsonl"; then
+        _switch_refuse "It runs in Claude's Code Mode, which cannot move to $name"
+    fi
+
+    local old_profile="$PROFILE_CLAUDE"
+    profile_of_set "$id" && old_profile="$PROFILE_OF"
+
     # A dormant session only records the change (REQ-012-016).
     if [[ "$state" == dormant ]]; then
         profile_save "$id" "$name" || _switch_refuse "Could not save the session's profile"
+        profile_move_mark "$id" "$old_profile" "$name"
         printf 'Will start with %s\n' "$name"
         return 0
     fi
@@ -181,6 +195,10 @@ _cmd_switch() {
     text=$(session_tmux capture-pane -p -t "=${id}:^" 2>/dev/null) || text=""
     coloured=$(session_tmux capture-pane -e -p -t "=${id}:^" 2>/dev/null) || coloured=""
     cwd=$(session_tmux display-message -p -t "${id}:^" '#{pane_current_path}' 2>/dev/null) || cwd=""
+
+    if [[ -n "$cwd" ]] && ! profile_settings_ok "$cwd"; then
+        _switch_refuse "$PROFILE_ERR"
+    fi
 
     if ((!force)); then
         session_attention "$id" "$state" "$text"
@@ -197,10 +215,8 @@ _cmd_switch() {
         fi
     fi
 
-    # The conversation the pane really runs, and the claude pid to wait for.
-    build_live_id_map
-    local resume_id old_pid=""
-    resume_id=$(live_claude_id "$id")
+    # The claude pid to wait for.
+    local old_pid=""
     old_pid=$(conversation_running_pid "$resume_id")
     # r and restore type the launch command from the background, seconds after
     # the tmux session appears. Switching in that gap would type a second one.
@@ -220,7 +236,7 @@ _cmd_switch() {
     fi
     session_hooks_flag_set
     local claude_cmd
-    if find_session_jsonl "$resume_id" >/dev/null; then
+    if [[ -n "$jsonl" ]]; then
         claude_cmd="$program$HOOKS_FLAG --resume $resume_id"
     else
         # No conversation yet: start the same id afresh. After a /clear that
@@ -232,8 +248,6 @@ _cmd_switch() {
 
     # From here on a failure puts the old record back, so the row never names
     # a profile the session does not run with.
-    local old_profile="$PROFILE_CLAUDE"
-    profile_of_set "$id" && old_profile="$PROFILE_OF"
     if ! profile_save "$id" "$name"; then
         _switch_refuse "Could not save the session's profile"
     fi
@@ -260,6 +274,8 @@ _cmd_switch() {
         profile_save "$id" "$old_profile" || true
         _switch_refuse "The session's pane restarted, but claude could not be started"
     fi
+    # The watcher answers Claude's question about the other account.
+    profile_move_mark "$id" "$old_profile" "$name"
     (exec "$TOWER_TRUST_WATCH" "$id" "$cwd") </dev/null >/dev/null 2>&1 &
     disown 2>/dev/null || true
 

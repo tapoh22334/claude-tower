@@ -624,7 +624,8 @@ def start_session(project: str, prompt: str = "", group: str = "", conductor: bo
     group: name or id of the group the session joins; none when left out. conductor=true makes it
     that group's conductor.
     profile: name of the provider profile to start with. Left out: the group's default, then the
-    whole-Tower default, then claude. Pass "claude" to be sure of Claude.
+    whole-Tower default, then claude. Pass "claude" to be sure of Claude. The session's content goes
+    to that provider: name another than claude only when the user asked for it.
     With a prompt, prompt_delivered says whether Claude took it. False with attention needs_approval
     means a start-up dialog (folder trust) is waiting for the user and the prompt is not sent yet.
     """
@@ -798,7 +799,8 @@ def ask_project(project: str, question: str, timeout_seconds: int = 300,
     Claude transcript is kept (session_id). Use it instead of send_to_session when
     you want something from another project. Needs no confirmation from the user.
     project: a directory path, a name under ~/working, or the directory name of an existing session.
-    profile: the provider profile to run with (its name; the whole-Tower default when left out).
+    profile: the provider profile to run with (its name; the whole-Tower default when left out). The run
+    sends what it reads in the project to that provider: name one only when the user asked for it.
     timeout_seconds: the run's time limit (1 to 900); past it the answer so far comes back as state=timeout.
     wait_seconds: how long this call waits (0 to 300). If the answer is not in by then, done=false:
     call wait_for_ask with the id.

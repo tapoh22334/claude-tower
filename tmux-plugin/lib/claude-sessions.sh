@@ -963,8 +963,9 @@ _classify_pane_wait_ci() {
     # The folder-trust dialog (#194) has no numbers and its cursor starts
     # on "No, exit", so the choice test below does not see it. Its own
     # matcher wants whole choice lines and its footer at the bottom, so a
-    # reply quoting the dialog is not taken for it.
-    if pane_shows_trust_dialog "$text"; then
+    # reply quoting the dialog is not taken for it. The account dialog a
+    # profile switch meets (#264) looks the same and waits the same.
+    if pane_shows_trust_dialog "$text" || pane_shows_account_dialog "$text"; then
         PANE_WAIT_KIND=permission
         return 0
     fi

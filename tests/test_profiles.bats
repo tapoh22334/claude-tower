@@ -59,11 +59,11 @@ write_profile() {
 }
 
 @test "profile_load: a secret written directly is refused, and the value never appears" {
-    write_profile deepseek 'ANTHROPIC_API_KEY=sk-do-not-leak-this'
+    write_profile deepseek 'ANTHROPIC_AUTH_TOKEN=sk-do-not-leak-this'
     local rc=0
     profile_load deepseek || rc=$?
     [ "$rc" -eq 1 ]
-    [[ "$PROFILE_ERR" == *ANTHROPIC_API_KEY* ]]
+    [[ "$PROFILE_ERR" == *ANTHROPIC_AUTH_TOKEN* ]]
     [[ "$PROFILE_ERR" != *sk-do-not-leak-this* ]]
 }
 
@@ -72,24 +72,24 @@ write_profile() {
     printf 'marker\n' >"$key"
     write_profile deepseek \
         'ANTHROPIC_BASE_URL=https://api.example.com/anthropic' \
-        "ANTHROPIC_API_KEY=@file:$key"
+        "ANTHROPIC_AUTH_TOKEN=@file:$key"
     profile_load deepseek
     [ "$?" -eq 0 ]
 }
 
 @test "profile_load: an unreadable or empty @file fails" {
-    write_profile deepseek "ANTHROPIC_API_KEY=@file:$BATS_TEST_TMPDIR/missing"
+    write_profile deepseek "ANTHROPIC_AUTH_TOKEN=@file:$BATS_TEST_TMPDIR/missing"
     local rc=0
     profile_load deepseek || rc=$?
     [ "$rc" -eq 1 ]
-    [[ "$PROFILE_ERR" == *ANTHROPIC_API_KEY* ]]
+    [[ "$PROFILE_ERR" == *ANTHROPIC_AUTH_TOKEN* ]]
 
     : >"$BATS_TEST_TMPDIR/empty"
-    write_profile deepseek "ANTHROPIC_API_KEY=@file:$BATS_TEST_TMPDIR/empty"
+    write_profile deepseek "ANTHROPIC_AUTH_TOKEN=@file:$BATS_TEST_TMPDIR/empty"
     rc=0
     profile_load deepseek || rc=$?
     [ "$rc" -eq 1 ]
-    [[ "$PROFILE_ERR" == *ANTHROPIC_API_KEY* ]]
+    [[ "$PROFILE_ERR" == *ANTHROPIC_AUTH_TOKEN* ]]
 }
 
 @test "profile_load: an invalid variable name fails" {
@@ -177,7 +177,7 @@ write_profile() {
     write_profile deepseek \
         'ANTHROPIC_BASE_URL=https://api.example.com/anthropic' \
         'ANTHROPIC_MODEL=deepseek-chat' \
-        "ANTHROPIC_API_KEY=@file:$key"
+        "ANTHROPIC_AUTH_TOKEN=@file:$key"
     profile_default_write deepseek
 
     run "$PROJECT_ROOT/tmux-plugin/scripts/profile.sh" list
@@ -193,7 +193,7 @@ write_profile() {
     write_profile deepseek \
         'ANTHROPIC_BASE_URL=https://api.example.com/anthropic' \
         'ANTHROPIC_MODEL=deepseek-chat' \
-        "ANTHROPIC_API_KEY=@file:$key"
+        "ANTHROPIC_AUTH_TOKEN=@file:$key"
     profile_default_write deepseek
 
     run "$PROJECT_ROOT/tmux-plugin/scripts/profile.sh" list --json
@@ -207,7 +207,7 @@ write_profile() {
 }
 
 @test "profile list: an unusable definition shows its reason, not its value" {
-    write_profile broken 'ANTHROPIC_API_KEY=sk-broken-secret'
+    write_profile broken 'ANTHROPIC_AUTH_TOKEN=sk-broken-secret'
     run "$PROJECT_ROOT/tmux-plugin/scripts/profile.sh" list
     [ "$status" -eq 0 ]
     [[ "$output" == *'broken'* ]]
@@ -226,7 +226,7 @@ write_profile() {
 }
 
 @test "profile default: refuses an unusable profile" {
-    write_profile broken 'ANTHROPIC_API_KEY=sk-direct'
+    write_profile broken 'ANTHROPIC_AUTH_TOKEN=sk-direct'
     run "$PROJECT_ROOT/tmux-plugin/scripts/profile.sh" default broken
     [ "$status" -eq 1 ]
     [[ "$output" == *broken* ]]
@@ -282,7 +282,7 @@ write_profile() {
 }
 
 @test "tower group profile: refuses an unusable profile" {
-    write_profile broken 'ANTHROPIC_API_KEY=sk-direct'
+    write_profile broken 'ANTHROPIC_AUTH_TOKEN=sk-direct'
     local gid
     gid=$(TOWER_QUIET_ERRORS=1 "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group new deepgroup2 2>/dev/null)
     run "$PROJECT_ROOT/tmux-plugin/scripts/tower.sh" group profile "$gid" broken

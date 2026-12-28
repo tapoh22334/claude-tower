@@ -1425,6 +1425,7 @@ delete_metadata() {
     rm -f "${TOWER_METADATA_DIR}/${session_id}.prompt" 2>/dev/null || true
     # The session's profile goes with it (REQ-012-014).
     profile_clear "$session_id"
+    profile_move_clear "$session_id"
     # Nor the new-session mark (#151), nor the done mark (#186): it goes with
     # the session, which is not the same as taking it off. Nor what the hooks
     # and a sender left for it (#242).
@@ -2246,6 +2247,11 @@ start_claude_session() {
         return 1
     fi
 
+    if ! profile_settings_ok "$working_dir"; then
+        handle_error "$PROFILE_ERR"
+        return 1
+    fi
+
     # Resolve before creating anything: a session whose pane says
     # "command not found" is worse than no session.
     local program
@@ -2604,6 +2610,8 @@ source "${BASH_SOURCE[0]%/*}/session-attention.sh"
 source "${BASH_SOURCE[0]%/*}/trust-dialog.sh"
 # shellcheck source=profiles.sh
 source "${BASH_SOURCE[0]%/*}/profiles.sh"
+# shellcheck source=account-dialog.sh
+source "${BASH_SOURCE[0]%/*}/account-dialog.sh"
 # shellcheck source=groups.sh
 source "${BASH_SOURCE[0]%/*}/groups.sh"
 # shellcheck source=group-notices.sh

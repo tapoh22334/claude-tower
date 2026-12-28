@@ -56,6 +56,15 @@ _profile_recorded_set() {
 _profile_secret_suffix() {
     case "$1" in
         *_KEY | *_TOKEN | *_SECRET | *_PASSWORD) return 0 ;;
+        ANTHROPIC_CUSTOM_HEADERS | AWS_BEARER_TOKEN_*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# The values `profile list` prints; a file's content must not end up in them.
+_profile_shown_var() {
+    case "$1" in
+        ANTHROPIC_BASE_URL | ANTHROPIC_*MODEL*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -106,6 +115,10 @@ profile_load() {
             return 1
         fi
         if [[ "$value" == @file:* ]]; then
+            if _profile_shown_var "$key"; then
+                PROFILE_ERR="$key cannot come from a file, its value is shown on screen, in $file"
+                return 1
+            fi
             src="${value#@file:}"
             [[ -n "$src" ]] || { PROFILE_ERR="no file for $key in $file"; return 1; }
             src="${src/#\~/$HOME}"
@@ -132,13 +145,55 @@ profile_load() {
     done <"$file"
 
     # Claude's login must not be sent to another endpoint (REQ-012-004).
-    if _profile_has_var ANTHROPIC_BASE_URL &&
-        ! _profile_has_var ANTHROPIC_AUTH_TOKEN &&
-        ! _profile_has_var ANTHROPIC_API_KEY; then
-        PROFILE_ERR="ANTHROPIC_BASE_URL without ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY in $file"
-        return 1
+    # ANTHROPIC_API_KEY does not prevent it: Claude Code asks before using
+    # one, "No" is its default, and it then sends the login instead.
+    if _profile_has_var ANTHROPIC_BASE_URL; then
+        if _profile_has_var ANTHROPIC_API_KEY; then
+            PROFILE_ERR="ANTHROPIC_BASE_URL needs ANTHROPIC_AUTH_TOKEN, not ANTHROPIC_API_KEY, in $file"
+            return 1
+        elif ! _profile_has_var ANTHROPIC_AUTH_TOKEN; then
+            PROFILE_ERR="ANTHROPIC_BASE_URL without ANTHROPIC_AUTH_TOKEN in $file"
+            return 1
+        fi
     fi
     return 0
+}
+
+# profile_settings_ok DIR - after profile_load: would a Claude settings file
+# that applies in DIR replace the endpoint or its credential? Claude Code sets
+# a settings file's `env` over the environment it was started with, so another
+# credential would go to the profile's endpoint, or its key to another one.
+# 1 with PROFILE_ERR (variable and file, no value) when one does. A plain
+# text search: it may refuse a file that only mentions the name in quotes.
+profile_settings_ok() {
+    local dir f hit
+    local -a files=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" /etc/claude-code/managed-settings.json)
+    PROFILE_ERR=""
+    _profile_has_var ANTHROPIC_BASE_URL || return 0
+    dir=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 0
+    while [[ -n "$dir" ]]; do
+        files+=("$dir/.claude/settings.json" "$dir/.claude/settings.local.json")
+        dir="${dir%/*}"
+    done
+    for f in "${files[@]}"; do
+        [[ -f "$f" && -r "$f" ]] || continue
+        hit=$(grep -oE '"(ANTHROPIC_(BASE_URL|AUTH_TOKEN|API_KEY|CUSTOM_HEADERS)|CLAUDE_CODE_OAUTH_TOKEN|apiKeyHelper)"[[:space:]]*:' "$f" | head -n 1) || true
+        if [[ -n "$hit" ]]; then
+            hit="${hit#\"}"
+            PROFILE_ERR="${hit%%\"*} in $f would replace the profile's"
+            return 1
+        fi
+    done
+    return 0
+}
+
+# The loaded endpoint as shown: without a user, a password or a query.
+profile_endpoint() {
+    local url
+    url=$(profile_field ANTHROPIC_BASE_URL) || return 0
+    url="${url%%[?#]*}"
+    [[ "$url" =~ ^([A-Za-z]+://)[^/]*@(.*)$ ]] && url="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+    printf '%s\n' "$url"
 }
 
 # 0 when the loaded definition sets $1 (call after profile_load).

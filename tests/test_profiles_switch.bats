@@ -206,8 +206,8 @@ _pane_pid() { session_tmux display-message -p -t "tower_$A:^" '#{pane_pid}'; }
 
     CLAUDE_TOWER_PROFILE=other CLAUDE_TOWER_PROFILE_VARS=ANTHROPIC_MODEL ANTHROPIC_MODEL=leak-marker \
         nav_tmux new-session -d -s navprobe "exec cat"
-    run nav_tmux show-environment -g
-    [ "$status" -eq 0 ]
-    [[ "$output" != *leak-marker* ]]
-    [[ "$output" != *CLAUDE_TOWER_PROFILE=* ]]
+    # Counted, not `run`: a failure would print the runner's environment.
+    [ "$(nav_tmux show-environment -g | grep -c '^PATH=')" = 1 ]
+    [ "$(nav_tmux show-environment -g | grep -c leak-marker)" = 0 ]
+    [ "$(nav_tmux show-environment -g | grep -c '^CLAUDE_TOWER_PROFILE=')" = 0 ]
 }

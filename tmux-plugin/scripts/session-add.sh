@@ -477,7 +477,9 @@ add_existing_session() {
         handle_error "Directory not found: ${cwd:-unknown}"
         return 1
     fi
-    profile_new_set
+    # Not the default: it is for new sessions, and an existing conversation
+    # goes to another endpoint only when that is asked for by name.
+    PROFILE_NEW="${TOWER_PROFILE_WANT:-$PROFILE_CLAUDE}"
     start_claude_session "tower_${claude_id}" "$cwd" "resume" "" "" "$PROFILE_NEW" >&2 || return 1
     # No launch_dir: this session was found *via* its transcript, so the
     # fallback can never be needed. Recording one anyway would only leave a

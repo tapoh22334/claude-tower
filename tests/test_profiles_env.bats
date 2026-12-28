@@ -17,7 +17,9 @@ setup() {
     cat >"$BATS_TEST_TMPDIR/bin/claude" <<EOF
 #!/usr/bin/env bash
 {
-    env | sort
+    # Only the profile's variables: the whole environment would put the real
+    # values of whoever runs the tests into the file.
+    env | grep '^ANTHROPIC_' | sort
     printf 'ARGS:'
     printf ' <%s>' "\$@"
     printf '\n'
@@ -47,7 +49,7 @@ _wait_record() {
     mkdir -p "$CLAUDE_TOWER_PROFILE_DIR"
     cat >"$CLAUDE_TOWER_PROFILE_DIR/deepseek.env" <<EOF
 ANTHROPIC_BASE_URL=https://api.example.com/anthropic
-ANTHROPIC_API_KEY=@file:$key
+ANTHROPIC_AUTH_TOKEN=@file:$key
 ANTHROPIC_MODEL=deepseek-chat
 EOF
 

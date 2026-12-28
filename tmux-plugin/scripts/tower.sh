@@ -120,7 +120,7 @@ Commands:
   profile       Provider profiles: a name for a set of environment variables
                 that Claude Code reads (its endpoint, model and credentials).
                 Write one as KEY=VALUE lines in ~/.claude-tower/profiles/<name>.env;
-                secret values come from a file: ANTHROPIC_API_KEY=@file:/path.
+                secret values come from a file: ANTHROPIC_AUTH_TOKEN=@file:/path.
                 The name `claude` is reserved and sets nothing.
     list [--json]        Every profile, claude included: name, the default
                          mark, its endpoint and model, and why one is unusable

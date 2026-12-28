@@ -35,6 +35,11 @@ if ! profile_load "$name"; then
     exit 1
 fi
 
+if ! profile_settings_ok "$PWD"; then
+    echo "tower profile: ${PROFILE_ERR}" >&2
+    exit 1
+fi
+
 if [[ "$name" != "$PROFILE_CLAUDE" ]]; then
     base=0
     for i in "${!PROFILE_VARS_NAMES[@]}"; do

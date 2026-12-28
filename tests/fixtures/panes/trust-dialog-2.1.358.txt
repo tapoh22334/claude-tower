@@ -1,0 +1,13 @@
+❯ claude --session-id 00000000-0000-4000-8000-000000000000
+────────────────────────────────────────────────────────────────────────────────
+
+ Trust this folder?
+
+ /home/user/working/new-repo
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel

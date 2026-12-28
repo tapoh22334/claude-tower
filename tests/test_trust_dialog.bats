@@ -28,6 +28,28 @@ _pane() { cat "${BATS_TEST_DIRNAME}/fixtures/panes/$1.txt"; }
     pane_shows_trust_dialog "$(_pane trust-dialog)"
 }
 
+@test "trust: the dialog as Claude 2.1.358 draws it, footer in lower case, is recognised" {
+    pane_shows_trust_dialog "$(_pane trust-dialog-2.1.358)"
+}
+
+@test "trust: a dialog that would trust the whole repository is recognised, not answered" {
+    SCREEN=""
+    SCREEN=$(_pane trust-dialog-2.1.358)
+    SCREEN="${SCREEN/this folder$'\n'$'\n' enter/this folder and its repository$'\n'$'\n' enter}"
+    [[ "$SCREEN" == *"and its repository"* ]]
+    pane_shows_trust_dialog "$SCREEN"
+    [ "$(classify_pane_wait "$(grep -v '^$' <<<"$SCREEN")")" = permission ]
+    _trust_capture() { printf '%s\n' "$SCREEN"; }
+    session_tmux() {
+        [[ "$1" == send-keys ]] && echo pressed >>"$BATS_TEST_TMPDIR/keys"
+        return 0
+    }
+    find_session_jsonl() { return 1; }
+    TOWER_TRUST_WATCH_SECS=3 run watch_trust_dialog "tower_repo" "$ROOT/repo"
+    [ "$status" -eq 1 ]
+    [ ! -e "$BATS_TEST_TMPDIR/keys" ]
+}
+
 @test "trust: a conversation quoting the dialog is not taken for it" {
     run pane_shows_trust_dialog "● The dialog offers \"Yes, I trust this folder\" and No, exit.
  Enter to confirm · Esc to cancel was its footer.
