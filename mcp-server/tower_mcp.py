@@ -636,7 +636,8 @@ def start_session(project: str, prompt: str = "", group: str = "", conductor: bo
     where = ["--group", _group(group)["id"]] if group.strip() else ["--no-group"]
     if conductor:
         where.append("--conductor")
-    profile_arg = ["--profile", _typeable(profile).strip()] if profile.strip() else []
+    profile_name = _typeable(profile).strip()
+    profile_arg = ["--profile", profile_name] if profile_name else []
     if not prompt.strip():
         session_id = _tower("open", directory, *where, *profile_arg).strip()
         return {"started": True, "id": session_id, "dir": directory, **_joined(session_id, group, conductor)}
@@ -809,7 +810,8 @@ def ask_project(project: str, question: str, timeout_seconds: int = 300,
         raise ToolError("The question is empty")
     directory = _project_dir(project)
     limit = max(1, min(int(timeout_seconds), 900))
-    profile_arg = ["--profile", _typeable(profile).strip()] if profile.strip() else []
+    profile_name = _typeable(profile).strip()
+    profile_arg = ["--profile", profile_name] if profile_name else []
     run_id = _tower("ask", "start", directory, "--timeout", str(limit), "--question-file", "-",
                     *profile_arg, stdin=question).strip()
     return _ask_wait(run_id, wait_seconds)

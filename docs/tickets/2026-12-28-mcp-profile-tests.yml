@@ -1,0 +1,24 @@
+# MCP の profile 指定を試験で確かめる(2026-12-28 本人の依頼)
+# 検証: ~/.claude/skills/github-tickets/scripts/apply.sh --verify docs/tickets/2026-12-28-mcp-profile-tests.yml
+repo: tapoh22334/claude-tower
+
+project:
+  number: 4
+  owner: tapoh22334
+
+tasks:
+  - key: mcp-profile-tests
+    issue: 268
+    title: MCP の profile 指定を試験で確かめる
+    labels: [kind::chore]
+    body: |
+      ## やること
+      MCP の `start_session`・`ask_project` に `profile` を渡す経路と、`list_sessions` が `profile` を返すことを、pytest の試験で確かめる。
+
+      実装は既にある。`mcp-server/tower_mcp.py` の `start_session`・`ask_project` が `--profile` を tower CLI に渡し、`_summary` が `profile` を返す(commit `d8752cf`、[#266](https://github.com/tapoh22334/claude-tower/pull/266) でマージ済み。導入先の plugin と tower-mcp.service も同じ commit で動いている)。足りないのは `mcp-server/tests/test_tower_mcp.py` の試験で、このファイルには `profile` を確かめる試験が 1 件もない。
+
+      ## 完了条件
+      - [ ] `start_session` が `profile` を渡したときだけ `tower open` に `--profile` を付けることを確かめる試験がある
+      - [ ] `ask_project` が `profile` を渡したときだけ `tower ask start` に `--profile` を付けることを確かめる試験がある
+      - [ ] `list_sessions` が各セッションの `profile` を返し、記録のないセッションを `claude` とすることを確かめる試験がある
+      - [ ] `mcp-server` の pytest と CI のすべてのチェックが通る
