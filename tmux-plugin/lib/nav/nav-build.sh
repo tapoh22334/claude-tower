@@ -45,6 +45,15 @@ _session_label() {
         name="[dup] ${name:-$label}"
     fi
 
+    # The session's profile mark, ahead of the title (and ahead of [dup]):
+    # "claude" has none, so a claude row stays exactly as it was. The mark is
+    # fixed — the title is cut first.
+    local prof="" prof_plain=""
+    if profile_of_set "$session_id"; then
+        prof_plain="[${PROFILE_OF}] "
+        prof="${NAV_C_DIM}${prof_plain}${NAV_C_NORMAL}"
+    fi
+
     # Budget: content width minus the indent (2), the state icon and its
     # space (2), the selected row's trailing space (1) and the badge column
     # with its space, when the list has one.
@@ -56,6 +65,10 @@ _session_label() {
     budget=$((width - 5 - ${2:-0}))
     ((NAV_BADGE_W > 0)) && budget=$((budget - NAV_BADGE_W - 1))
     ((budget < 20)) && budget=20
+    if [[ -n "$prof" ]]; then
+        budget=$((budget - ${#prof_plain}))
+        ((budget < 4)) && budget=4
+    fi
 
     if [[ -n "$name" ]]; then
         # "name — title", with the name never sacrificed to the title.
@@ -63,14 +76,16 @@ _session_label() {
         _str_display_width_set "$name"
         name_w="$STR_DISPLAY_W"
         if ((name_w + 6 >= budget)); then
-            truncate_display "$name" "$budget"
+            _truncate_display_set "$name" "$budget"
+            printf '%s%s\n' "$prof" "$TRUNCATED"
             return 0
         fi
         _truncate_display_set "$label" $((budget - name_w - 3))
-        printf '%s — %s\n' "$name" "$TRUNCATED"
+        printf '%s%s — %s\n' "$prof" "$name" "$TRUNCATED"
         return 0
     fi
-    truncate_display "$label" "$budget"
+    _truncate_display_set "$label" "$budget"
+    printf '%s%s\n' "$prof" "$TRUNCATED"
 }
 
 # Badges for a busy row, shown right after the state icon: "✦N" for running

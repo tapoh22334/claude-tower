@@ -24,11 +24,19 @@ pane_shows_trust_dialog() {
     local last
     # Nearly every screen asked is not the dialog: say so without a grep.
     [[ "$1" == *"Yes, I trust this folder"* ]] || return 1
-    grep -qE '^[[:space:]]*(❯[[:space:]]*)?([0-9]\.[[:space:]]*)?Yes, I trust this folder[[:space:]]*$' <<<"$1" || return 1
+    grep -qE '^[[:space:]]*(❯[[:space:]]*)?([0-9]\.[[:space:]]*)?Yes, I trust this folder( and its repository)?[[:space:]]*$' <<<"$1" || return 1
     # Into a variable, not `| grep -q`: under pipefail grep -q closing early
     # fails the pipeline at random.
     last=$(grep -v '^[[:space:]]*$' <<<"$1" | tail -n 3) || true
-    [[ "$last" == *"Enter to confirm"* ]]
+    # "enter to confirm" since 2.1.35x (#238).
+    [[ "${last,,}" == *"enter to confirm"* ]]
+}
+
+# In a worktree the choice reads "… and its repository": the trust would reach
+# the main checkout, which may lie outside the trusted roots. Never answered
+# by Tower, only recognised, so the session shows as waiting (#238).
+trust_dialog_reaches_repository() {
+    [[ "$1" == *"Yes, I trust this folder and its repository"* ]]
 }
 
 # trust_dir_in_scope DIR - is DIR inside one of the trusted roots? Both sides
@@ -68,7 +76,7 @@ _trust_dialog_lines() {
 }
 
 _trust_capture() {
-    session_tmux capture-pane -p -t "=${1}:" 2>/dev/null
+    session_tmux capture-pane -p -t "=${1}:^" 2>/dev/null
 }
 
 # accept_trust_dialog SESSION - move the cursor to "Yes, I trust this folder"
@@ -87,7 +95,7 @@ accept_trust_dialog() {
             last=""
         elif ((cur == yes)); then
             if [[ "$last" == "$cur" ]]; then
-                session_tmux send-keys -t "=${session_id}:" Enter || return 1
+                session_tmux send-keys -t "=${session_id}:^" Enter || return 1
                 break
             fi
             last=$cur
@@ -95,7 +103,7 @@ accept_trust_dialog() {
             last=""
             key=Down
             ((cur > yes)) && key=Up
-            session_tmux send-keys -t "=${session_id}:" "$key" || return 1
+            session_tmux send-keys -t "=${session_id}:^" "$key" || return 1
             _trust_wait_cursor_move "$session_id" "$cur"
             continue
         fi
@@ -129,29 +137,56 @@ _trust_wait_cursor_move() {
 # transcript exists from the start, so its age, not its existence, counts.
 # Returns 1 when the dialog was left on screen for the person (DIR out of
 # scope, or it would not go away).
+#
+# After a profile switch it answers the account dialog too (account-dialog.sh).
+# That one comes up once the conversation is loaded, when the transcript has
+# been written to already, so the transcript does not end this watch.
 watch_trust_dialog() {
-    local session_id="$1" dir="$2" text jsonl mtime
+    local session_id="$1" dir="$2" text jsonl mtime moving="" copying=""
     local started
     started=$(date +%s)
     local deadline=$((SECONDS + ${TOWER_TRUST_WATCH_SECS:-30}))
+    if profile_move_take "$session_id"; then
+        moving=$PROFILE_MOVE_KIND
+        deadline=$((SECONDS + ${TOWER_MOVE_WATCH_SECS:-60}))
+    fi
     while ((SECONDS < deadline)); do
         session_tmux has-session -t "=${session_id}" 2>/dev/null || return 0
-        if jsonl=$(find_session_jsonl "$(live_claude_id "$session_id")" 2>/dev/null); then
+        if [[ -z "$moving" ]] && jsonl=$(find_session_jsonl "$(live_claude_id "$session_id")" 2>/dev/null); then
             mtime=$(stat -c %Y "$jsonl" 2>/dev/null || stat -f %m "$jsonl" 2>/dev/null) || mtime=0
             ((mtime > started)) && return 0
         fi
         text=$(_trust_capture "$session_id") || text=""
         if pane_shows_trust_dialog "$text"; then
-            if ! trust_dir_in_scope "$dir"; then
-                _log_to_file "INFO" "trust dialog left for the person: $session_id ($dir is outside CLAUDE_TOWER_TRUST_DIRS)"
+            if ! trust_dir_in_scope "$dir" || trust_dialog_reaches_repository "$text"; then
+                _log_to_file "INFO" "trust dialog left for the person: $session_id ($dir: outside CLAUDE_TOWER_TRUST_DIRS, or the trust would reach its repository)"
                 return 1
             fi
             if accept_trust_dialog "$session_id"; then
                 _log_to_file "INFO" "trust dialog answered: $session_id ($dir)"
-                return 0
+                [[ -n "$moving" ]] || return 0
+                continue
             fi
             _log_to_file "WARN" "trust dialog would not close: $session_id ($dir)"
             return 1
+        fi
+        if [[ -n "$moving" ]] && account_dialog_set "$text"; then
+            local which=$ACCOUNT_DIALOG
+            # The second question only after Tower answered the first.
+            if [[ "$which" == choose ]] && ! _account_dialog_offers "$text" "$moving" ||
+                [[ "$which" == confirm && -z "$copying" ]] ||
+                ! account_dialog_step "$session_id" "$text"; then
+                _log_to_file "WARN" "account dialog left for the person: $session_id ($which)"
+                return 1
+            fi
+            _log_to_file "INFO" "account dialog answered after a switch: $session_id ($which)"
+            if [[ "$which" == confirm ]]; then
+                _account_note_copy_id "$session_id" "$copying"
+                return 0
+            fi
+            build_live_id_map
+            copying=$(live_claude_id "$session_id")
+            continue
         fi
         sleep 0.3
     done
@@ -172,9 +207,9 @@ await_first_prompt() {
             echo delivered
             return 0
         fi
-        text=$(session_tmux capture-pane -p -t "=${session_id}:" 2>/dev/null) || text=""
+        text=$(session_tmux capture-pane -p -t "=${session_id}:^" 2>/dev/null) || text=""
         if pane_shows_trust_dialog "$text"; then
-            if ! trust_dir_in_scope "$dir"; then
+            if ! trust_dir_in_scope "$dir" || trust_dialog_reaches_repository "$text"; then
                 echo needs_approval
                 return 0
             fi

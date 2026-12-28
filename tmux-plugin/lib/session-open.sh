@@ -82,7 +82,8 @@ open_session_in_dir() {
         mv -f "$prompt_tmp" "$prompt_file" || return 1
     fi
 
-    if ! start_claude_session "$id" "$dir" "new" "$prompt_file" >&2; then
+    profile_new_set
+    if ! start_claude_session "$id" "$dir" "new" "$prompt_file" "" "$PROFILE_NEW" >&2; then
         [[ -n "$prompt_file" ]] && rm -f "$prompt_file"
         return 1
     fi

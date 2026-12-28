@@ -24,6 +24,8 @@ Usage: tower group new <name> [--conductor <session>]
        tower group join <group> [--session <session>]
        tower group leave [--session <session>]
        tower group conductor <group> [--session <session> | --clear]
+       tower group profile <group> <name>
+       tower group profile <group> --clear
 <group> and <session> are an id or a name.
 EOF
 }
@@ -37,7 +39,7 @@ _usage_error() {
 ACTION="${1:-}"
 [[ $# -gt 0 ]] && shift
 case "$ACTION" in
-    new | list | rename | rm | join | leave | conductor) ;;
+    new | list | rename | rm | join | leave | conductor | profile) ;;
     -h | --help)
         usage
         exit 0
@@ -66,6 +68,7 @@ while [[ $# -gt 0 ]]; do
         "list --json") JSON=1 ;;
         "rm --force") FORCE=force ;;
         "conductor --clear") CLEAR=1 ;;
+        "profile --clear") CLEAR=1 ;;
         "$ACTION -"*) _usage_error "Unknown option: $1" ;;
         *) ARGS+=("$1") ;;
     esac
@@ -76,6 +79,7 @@ want=1
 case "$ACTION" in
     list | leave) want=0 ;;
     rename) want=2 ;;
+    profile) want=$((CLEAR ? 1 : 2)) ;;
 esac
 ((${#ARGS[@]} == want)) || _usage_error "tower group $ACTION takes $want argument(s), quoted when they hold spaces"
 if ((CLEAR)) && [[ -n "$SESSION" ]]; then _usage_error "--clear and --session cannot be combined"; fi
@@ -185,6 +189,13 @@ case "$ACTION" in
             conductor)
                 if ((!CLEAR)); then _target_session_set; fi
                 group_set_conductor "$gid" "$SID" || exit 1
+                ;;
+            profile)
+                if ((CLEAR)); then
+                    profile_group_default_clear "$gid"
+                else
+                    profile_group_default_write "$gid" "${ARGS[1]}" || { handle_error "$PROFILE_ERR"; exit 1; }
+                fi
                 ;;
         esac
         echo "$gid"

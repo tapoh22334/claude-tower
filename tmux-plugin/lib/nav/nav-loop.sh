@@ -409,6 +409,17 @@ main_loop() {
                     _settle_after_change "$(get_selection_index)" >/dev/null
                     selected_index=$NAV_NEW_INDEX
                     ;;
+                p)
+                    # Move this session's profile (value/012). The hint below
+                    # the list says what happened; the cursor stays put.
+                    profile_pick_move "${SESSION_IDS[$selected_index]:-}" "$selected_index"
+                    selected_index=$NAV_NEW_INDEX
+                    ;;
+                P)
+                    # The whole-Tower default for new sessions.
+                    profile_pick_default "$selected_index"
+                    selected_index=$NAV_NEW_INDEX
+                    ;;
                 D)
                     doomed=$(get_nav_selected)
                     if [[ -n "$doomed" ]] && confirm_delete_selected "$doomed"; then

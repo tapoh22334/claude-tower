@@ -191,7 +191,14 @@ _group_heading() {
     fi
     _split_row_into "$lead"
     # "starting…" and the like are part of the label, in its own colours.
+    # A profile mark ahead of the name is coloured too, but is not a state.
+    local prof=""
+    if [[ "$NAV_ROW_LABEL" == "${NAV_C_DIM}["*"] ${NAV_C_NORMAL}"* ]]; then
+        prof="${NAV_ROW_LABEL%%"] ${NAV_C_NORMAL}"*}] ${NAV_C_NORMAL}"
+        NAV_ROW_LABEL="${NAV_ROW_LABEL#"$prof"}"
+    fi
     if [[ "$NAV_ROW_LABEL" != *$'\033'* ]]; then NAV_ROW_LABEL="${NAV_ROW_LABEL%% — *}"; fi
+    NAV_ROW_LABEL="${prof}${NAV_ROW_LABEL}"
     # name, two spaces, ⚑, icon and conductor; the last cell stays free.
     budget=$((NAV_GROUP_W - col - 7 - ${#unsent}))
     if ((budget < 4)); then budget=4; fi

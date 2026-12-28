@@ -178,18 +178,20 @@ _json_line() {
         group="${TOWER_GROUP_NAME[$gid]}"
         if [[ "${TOWER_GROUP_CONDUCTOR[$gid]}" == "$session_id" ]]; then conductor=true; fi
     fi
+    local prof="$PROFILE_CLAUDE"
+    profile_of_set "$session_id" && prof="$PROFILE_OF"
     local -a q=()
     local v
-    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid" "$project"; do
+    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid" "$project" "$prof"; do
         _json_str_set "$v"
         q+=("$JSON_STR")
     done
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s,"project":%s,"hooks":%s}' \
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s,"project":%s,"hooks":%s,"profile":%s}' \
         "${q[0]}" "${q[1]}" "${q[2]}" \
         "${q[3]}" "${q[4]}" "${q[5]}" \
         "${q[6]}" "$activity" "${q[7]}" \
         "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "${q[8]}" \
-        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor" "${q[12]}" "$ATTENTION_HOOKED"
+        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor" "${q[12]}" "$ATTENTION_HOOKED" "${q[13]}"
 }
 
 # The plain --json is kept for a few seconds and handed to every caller in

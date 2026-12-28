@@ -25,6 +25,7 @@ set +e
 usage() {
     cat >&2 <<'EOF'
 Usage: tower project new <name> [--in <parent>] [--prompt <text> | --prompt-file <path|->]
+                               [--profile <name>]
                                [--group <group> [--conductor] | --no-group]
 EOF
 }
@@ -34,8 +35,17 @@ PARENT="${TOWER_PROJECTS_DIR:-$HOME/working}"
 PROMPT=""
 PROMPT_FILE=""
 GROUP="" NO_GROUP=0 CONDUCTOR=0
+TOWER_PROFILE_WANT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --profile)
+            if [[ -z "${2:-}" ]]; then
+                handle_error "--profile needs a profile name"
+                exit 2
+            fi
+            TOWER_PROFILE_WANT="$2"
+            shift
+            ;;
         --in)
             if [[ -z "${2:-}" ]]; then
                 handle_error "--in needs a parent directory"
@@ -126,6 +136,14 @@ if [[ -e "$TARGET" ]]; then
 fi
 
 group_choose_new "$GROUP" "$NO_GROUP" "$CONDUCTOR" || exit 1
+
+# Before the directory exists: a mistyped name would otherwise leave a project
+# behind that the retry stops at.
+profile_new_set
+if ! profile_load "$PROFILE_NEW"; then
+    handle_error "$PROFILE_ERR (--profile claude starts it with Claude)"
+    exit 1
+fi
 
 # Everything is validated; now take the prompt (stdin may be involved).
 PROMPT_TMP=$(prompt_to_file "$PROMPT" "$PROMPT_FILE") || exit 1

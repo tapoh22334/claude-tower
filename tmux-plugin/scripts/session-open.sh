@@ -32,6 +32,7 @@ set +e
 usage() {
     cat >&2 <<'EOF'
 Usage: tower open <dir> [--prompt <text> | --prompt-file <path|->] [--wait]
+                        [--profile <name>]
                         [--group <group> [--conductor] | --no-group]
 EOF
 }
@@ -41,8 +42,17 @@ PROMPT=""
 PROMPT_FILE=""
 WAIT=0
 GROUP="" NO_GROUP=0 CONDUCTOR=0
+TOWER_PROFILE_WANT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --profile)
+            if [[ -z "${2:-}" ]]; then
+                handle_error "--profile needs a profile name"
+                exit 2
+            fi
+            TOWER_PROFILE_WANT="$2"
+            shift
+            ;;
         --prompt)
             if [[ -z "${2:-}" ]]; then
                 handle_error "--prompt needs text"

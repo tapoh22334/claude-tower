@@ -167,6 +167,7 @@ new_session_in_project() {
     fi
     extra=(${NAV_GROUP_ARGS[@]+"${NAV_GROUP_ARGS[@]}"})
     [[ -n "$prompt_tmp" ]] && extra+=(--prompt-file "$prompt_tmp")
+    [[ -n "$NAV_NEWP_PROFILE" ]] && extra+=(--profile "$NAV_NEWP_PROFILE")
     uuid=$(generate_uuid 2>/dev/null) || { _nav_hint "Could not generate a session id"; return 0; }
     new_id="tower_${uuid}"
     [[ "${extra[0]:-}" == --group ]] && NAV_PENDING_GROUP["$new_id"]="${extra[1]}"
@@ -253,6 +254,12 @@ handle_project_key() {
             _project_dir_usable "$dir" || return 0
             _row_group_args "$index"
             [[ "${NAV_GROUP_ARGS[0]:-}" == --group ]] && group="${TOWER_GROUP_NAME[${NAV_GROUP_ARGS[1]}]:-}"
+            # The profile the session would start with (group default, then
+            # the whole-Tower default, then claude); Ctrl-P cycles from there.
+            local gid=""
+            [[ "${NAV_GROUP_ARGS[0]:-}" == --group ]] && gid="${NAV_GROUP_ARGS[1]}"
+            NAV_NEWP_PROFILE=$(profile_resolve_new "" "$gid" 0)
+            profile_names_set # the prompt offers ^P only when there is a choice
             new_session_prompt "$index" "$dir" "$group" || return 0
             new_session_in_project "$dir" "$NAV_NEWP_FILE"
             _return_from_subflow

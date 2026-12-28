@@ -15,6 +15,7 @@
 #   open        Start a new session in a directory (optional initial prompt)
 #   ask         Put one question to a throwaway Claude in a directory
 #   group       Group sessions and name each group's conductor
+#   profile     List, set and switch session profiles (provider env vars)
 #   project new Create a project directory, git init, start its first session
 #   project add Put a directory on the Navigator list (no session)
 #   project rm  Remove a project from the Navigator list
@@ -52,7 +53,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|project new|project add|project rm|project list|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|profile|project new|project add|project rm|project list|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -86,6 +87,7 @@ Commands:
     --prompt-file PATH   First prompt from a file (- = stdin)
     --wait               With a prompt: also print delivered, needs_approval
                          (a start-up dialog waits for you) or timeout
+    --profile NAME       Start with profile NAME (see "tower profile")
     --group G            Put it in group G; add --conductor to make it the
                          group's conductor. A session opened from a conductor
                          joins that group by itself (--no-group: it does not)
@@ -94,6 +96,7 @@ Commands:
                 No Tower session is left: the record is ~/.claude-tower/ask
     --timeout S          Time limit, 1-900 seconds (default 300)
     --question-file PATH Question from a file (- = stdin); else the arguments
+    --profile NAME       Run with profile NAME (default: the whole-Tower default)
   ask show ID   State (running, ok, timeout, failed), answer, refused calls,
                 and the Claude session id (its transcript is kept)
     --wait S      Wait up to S seconds for a running one
@@ -109,12 +112,26 @@ Commands:
     join GROUP [--session ID]        Move a session into it
     leave [--session SESSION]        Take a session out of its group
     conductor GROUP [--session ID | --clear]
+    profile GROUP NAME               The group's default profile for new
+                                     sessions (a conductor skips it)
+    profile GROUP --clear            No group default
     rename GROUP NEW_NAME
     rm GROUP [--force]               --force: even with sessions left in it
+  profile       Provider profiles: a name for a set of environment variables
+                that Claude Code reads (its endpoint, model and credentials).
+                Write one as KEY=VALUE lines in ~/.claude-tower/profiles/<name>.env;
+                secret values come from a file: ANTHROPIC_AUTH_TOKEN=@file:/path.
+                The name `claude` is reserved and sets nothing.
+    list [--json]        Every profile, claude included: name, the default
+                         mark, its endpoint and model, and why one is unusable
+    default [NAME]       Show the whole-Tower default, or set it
+    switch NAME --session ID [--force]
+                         Move a running session to NAME, keeping its
+                         conversation; a dormant one only records the change
   project new   Create DIR under ~/working, git init, start its first session
     NAME          Project name (one path component)
     --in PARENT   Parent directory instead of ~/working
-    --prompt / --prompt-file / --group / --no-group  as for open
+    --prompt / --prompt-file / --profile / --group / --no-group  as for open
   project add   Put DIR on the Navigator list without starting a session
     DIR           Existing directory; a worktree adds its repository
   project rm    Remove a project from the Navigator list (no sessions there)
@@ -210,6 +227,10 @@ main() {
         group)
             shift
             exec "$SCRIPT_DIR/group.sh" "$@"
+            ;;
+        profile)
+            shift
+            exec "$SCRIPT_DIR/profile.sh" "$@"
             ;;
         project)
             shift

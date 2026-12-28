@@ -1,0 +1,331 @@
+{
+  "id": "2026-12-27-provider-profiles",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/264",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "feature",
+    "traits": {
+      "heavy": true,
+      "minor": false,
+      "ui": true,
+      "presented": true,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": true,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": false,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼(2026-12-27 本人):Tower でセッションごとに接続先とモデルを切り替え、Claude の利用枠が厳しい間、DeepSeek API に作業を逃がす。成果物の種類は app-screen(端末の一覧)と CLI。観測(origin/main 8ebdbe3):起動は tmux-plugin/lib/common.sh の start_claude_session に集まり、環境変数を足す手段はない。セッションの記録は metadata/<id>.meta と <id>.group などの別ファイル。restore_session・copy_session・scripts/ask-exec.sh がほかの起動の入口である。heavy は true:新しいコマンド・キー・起動の振る舞いが増える。ui と presented は true:Navigator の行と見出しに表示が増える。nfr_critical は true:キーを画面・ログ・コミットに出さないことが依頼にある。tech_unknowns は false:DeepSeek の互換 API と両方向の resume は、spike で動くことを確かめた。installed は true:make update と MCP サーバーの再起動が要る。 restart_session は start_claude_session を通らず、呼び出し元は試験だけである。"
+  },
+  "inputs": [],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "関係する既存の Issue はなかった(プロファイル・DeepSeek・プロバイダーで検索)。#264 を manifest で作り、Project に載せた。worktree は claude-tower-profiles(feat/provider-profiles)"
+    },
+    {
+      "part": "spike",
+      "spike": {
+        "question": "Claude Code は DeepSeek の互換 API で、どのモデル指定で応答し、Claude との間で同じ会話を両方向に resume できるか",
+        "place": "~/tmp/spike-provider-profiles/",
+        "result": "https://github.com/tapoh22334/claude-tower/issues/264#issuecomment-8121771464"
+      },
+      "why": "DeepSeek の接続先と Claude Code の組み合わせが動くか、同じ会話を両方向に resume できるかを、要求を書く前に確かめた。実際に置いたのは、リポジトリの外のセッションの一時ディレクトリである"
+    },
+    {
+      "part": "vf-orient",
+      "why": "作らない案(シェルの別名・settings.json の env・既製の切り替えツール)と比べ、価値仮説・外れの判定・要素の表を value/012-provider-profiles/orient.md に書く。試作の答えを根拠に使う"
+    },
+    {
+      "part": "vf-articulate",
+      "why": "要素の表に core・supporting・generic・omittable を付け、画面に足す要素(行の印・見出しの既定・選ぶ操作)を絞る",
+      "depth": "light",
+      "depth_reason": "画面は既存の一覧 1 つで、新しい要素は行の印・見出しの既定・選ぶ操作の 3 つである"
+    },
+    {
+      "part": "vf-requirements",
+      "why": "プロファイルの形式、起動、再開、乗り換え、既定の決まり方(指定 > グループ > 全体)、ask、一覧、MCP の要求を EARS で書く。起動を中止する条件(キーが読めない・接続先があるのにキーがない)を含める。複製(copy_session)は元のセッションのプロファイルを引き継ぐ"
+    },
+    {
+      "part": "vf-userflows",
+      "why": "枠が少ないときに既定を切り替えて始める流れ、動いているセッションを移す流れ、休眠から再開する流れ、指揮者が子を始める流れ、Claude に戻す流れを書く"
+    },
+    {
+      "part": "vf-nfr",
+      "why": "キーの秘匿(画面・ログ・プロセスの引数・tmux の環境変数・コミット)、claude プロファイルの後方互換、一覧の生成で fork を増やさないことを QS にする"
+    },
+    {
+      "part": "vf-intent",
+      "why": "行の印・見出しの既定・選ぶ操作を単位にし、主な意図(見つけさせる・やり遂げさせる)を決める"
+    },
+    {
+      "part": "vf-ux",
+      "why": "行の印、見出しの既定、プロファイルを選ぶ 1 行の操作を、80 桁と 40 桁の文字のワイヤーフレームで ux/ に書く。作業中・休眠・Tower の外・行がプロジェクトの場合の状態を洗い出す"
+    },
+    {
+      "part": "design-review",
+      "why": "orient.md と ux/ を app-screen の観点で見る。本決めは固定した決定として渡す",
+      "depth_reason": "2026-12-28 の本人の指示(本決め)で省いてよい。要点の確認だけを実施し、結果を #264 に書いた。省略しないレビューは #265 で実施する"
+    },
+    {
+      "part": "usecase-review",
+      "why": "要素ごとに、見て変わる行動の証拠を確かめる。仮決めの 3 つ(キーのパス参照・ask・グループの既定)も対象にする",
+      "depth_reason": "2026-12-28 の本人の指示(本決め)で省いてよい。要点の確認だけを実施し、結果を #264 に書いた。省略しないレビューは #265 で実施する"
+    },
+    {
+      "part": "vf-ui",
+      "why": "既存の Navigator の配色の名前だけを使い、印・見出し・選ぶ操作の値を DESIGN.md に短く決める。新しい色は作らない。明るい配色と暗い配色での確認は、screen-review の画像で代える"
+    },
+    {
+      "part": "vf-harness",
+      "why": "既存の関門(bats・integration・e2e・shellcheck・mcp の pytest・tower-reviewer)に、偽の claude で環境変数を観測する試験と、偽のキーが漏れないことの試験を足す。マージの前に本物の DeepSeek で 1 回試す手順も書く"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "why": "要求ごとのシナリオと run.sh を value/012-provider-profiles/acceptance/ に書き、bats と pytest に対応させる。変更前に失敗することを確かめる。DeepSeek の本物の応答は deploy の段で確かめる"
+    },
+    {
+      "part": "vf-construct",
+      "why": "lib/profiles.sh・scripts/profile.sh・起動用のスクリプト・start_claude_session・open/add/project new/ask/group・Navigator・MCP・README・skills/tower/SKILL.md を試験を先に書いて作る。restart_session は使わず、プロファイルが付かない経路を残さないように直す。PR の前に、隔離した tmux で DeepSeek の本物のセッションを 1 回立て、対話の画面での応答を確かめる"
+    },
+    {
+      "part": "code-review",
+      "why": "tmux-plugin/ は tower-reviewer、mcp-server/ とキーの扱いは code-practice-reviewer が見る"
+    },
+    {
+      "part": "screen-review",
+      "why": "隔離した tmux で実際の Navigator を起動し、80 桁と狭い幅の画像を design-lenses の画面の段で見る。直した差分は tower-reviewer に通す",
+      "depth": "light",
+      "depth_reason": "2026-12-28 の本人の指示(本決め)で省いてよい。要点の確認だけを実施し、結果を #264 に書いた。省略しないレビューは #265 で実施する"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "why": "run.sh で全シナリオを実行し証拠を残す。make test・make lint・tests/integration・tests/e2e・mcp の pytest も実行する"
+    },
+    {
+      "part": "vf-trace",
+      "why": "要求・シナリオ・コードの対応を trace.md に作る"
+    },
+    {
+      "part": "ship",
+      "why": "判断の記録が research/history にあることと rh.py check を確かめ、PR を作り、gh-ci-wait で CI を確かめてからマージする。PR の本文は ja-review を通し、compose.py notice の出力を貼る"
+    },
+    {
+      "part": "deploy",
+      "why": "make -C ~/.tmux/plugins/claude-tower update を実行する(MCP サーバーの再起動も含まれる)。~/working/claude-tower が main で無変更のときだけ pull --ff-only し、tower スキルの更新を届ける。DeepSeek のプロファイルを作り、導入した tower でセッションを 1 つ立てて応答を確かめ、休眠からの再開と乗り換えも確かめる。失敗したら vf-construct に戻り、別の PR で直す。結果は Issue に書く。確認用のセッションは消す"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・worktree・一時データを片付け、仕掛かりの台帳を消し、Tower で完了にする"
+    }
+  ],
+  "skipped": [],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "design-review",
+      "parts": [
+        "design-review"
+      ],
+      "what": "観点ごとのレビューと設計の文書の修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "usecase-review",
+      "parts": [
+        "usecase-review"
+      ],
+      "what": "fiction の判定から orient.md・requirements.md・userflows.md・ux/ へ戻り、要素を外す(機能全体の反証なら vf-orient へ戻る)。そのあと判定し直す",
+      "max": 1,
+      "count": 0
+    },
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "screen-review",
+      "parts": [
+        "screen-review"
+      ],
+      "what": "画面のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "vf-acceptance-run",
+      "parts": [
+        "vf-acceptance-run"
+      ],
+      "what": "受入で外れたときに vf-construct へ戻り、走らせ直す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "名前付きのプロファイル(環境変数の組)をセッションの起動時に選ぶ。claude プロファイルは中身が空で、モデル指定のないプロファイルも可",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "プロファイルはセッションの属性として保存し、休眠からの再開でも同じプロファイルで動かし、一覧に表示する",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "新しく立てるセッションの、全体の既定のプロファイルを切り替えるスイッチを置く",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "動いているセッションを、同じ会話を resume して別のプロファイルで再起動する操作を置く",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "キーはプロファイルに直接書かず、ファイルのパスで参照する",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "tower ask でもプロファイルを指定できる",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "グループごとに既定のプロファイルを持たせる(例:指揮者は Claude、子は DeepSeek)",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "依頼文(2026-12-27 本人依頼。#264 の本文に転記)"
+    },
+    {
+      "text": "グループの既定は指揮者には適用しない",
+      "origin": "session",
+      "source": "依頼文の例(指揮者は Claude、子は DeepSeek)からの読み取り"
+    },
+    {
+      "text": "キーは起動用のスクリプトが読み、tmux の環境変数と入力するコマンドには入れない",
+      "origin": "session",
+      "source": "start_claude_session が send-keys で打つコマンドは画面に残り、tmux の -e は show-environment で読めるため"
+    },
+    {
+      "text": "キーが読めないときは Claude に戻さず、起動を中止する",
+      "origin": "session",
+      "source": "依頼文「再開でClaudeに戻って枠を食わないように」からの読み取り"
+    },
+    {
+      "text": "既定の決まり方は、指定 > グループ > 全体の順にする",
+      "origin": "session",
+      "source": "範囲の狭い指定を優先する慣習。依頼文には順序の指定がない"
+    },
+    {
+      "text": "作業中のセッションは、強制の指定がなければ乗り換えない",
+      "origin": "session",
+      "source": "tower send と remove_session の既存の安全策に合わせた"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "spike の place がパスの形でなく、check が違反にする",
+            "severity": "note",
+            "resolution": "パスの形にした"
+          },
+          {
+            "claim": "id が雛形のまま",
+            "severity": "note",
+            "resolution": "ファイル名と同じ id にした"
+          },
+          {
+            "claim": "spike の result が結果のコメントを指していない",
+            "severity": "note",
+            "resolution": "コメントの URL にした"
+          },
+          {
+            "claim": "DeepSeek の本物の応答をマージ後にしか確かめない",
+            "severity": "note",
+            "resolution": "vf-construct と vf-harness の why に、PR の前に 1 回試すことを書いた。deploy で失敗したときに戻る段も書いた"
+          },
+          {
+            "claim": "restart_session がプロファイルの付かない起動の経路として残る",
+            "severity": "note",
+            "resolution": "vf-construct の対象に書いた"
+          },
+          {
+            "claim": "複製が継ぐプロファイルを、どの段も受け持っていない",
+            "severity": "note",
+            "resolution": "vf-requirements の why に書いた"
+          },
+          {
+            "claim": "既定の優先順位と、作業中は乗り換えないことが premises にない",
+            "severity": "note",
+            "resolution": "足した"
+          },
+          {
+            "claim": "「グループの既定は指揮者には適用しない」が Issue では本人の仮決めに見える",
+            "severity": "note",
+            "resolution": "premises の session を正とし、Issue の本文を直す"
+          },
+          {
+            "claim": "更新した tower スキルが届く手順がない",
+            "severity": "note",
+            "resolution": "deploy の why に書いた"
+          },
+          {
+            "claim": "MCP サーバーの再起動は make update が既に行う",
+            "severity": "note",
+            "resolution": "deploy の why を直した"
+          },
+          {
+            "claim": "vf-ui の範囲が書かれていない",
+            "severity": "note",
+            "resolution": "why に書いた"
+          },
+          {
+            "claim": "screen-review の厚さで操作の型に触れていない",
+            "severity": "note",
+            "resolution": "depth_reason に書いた"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass",
+    "at_pass": {
+      "at": "2026-12-27T22:45:58+09:00",
+      "head": "8ebdbe323eb80f6c1668362a27c94a72730f01b5",
+      "base": "origin/main",
+      "changed": []
+    }
+  }
+}

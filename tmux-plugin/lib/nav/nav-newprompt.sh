@@ -15,16 +15,23 @@ NAV_NEWP_INPUT=""  # text typed so far
 NAV_NEWP_NAME=""   # project name shown ahead of the input
 NAV_NEWP_FOOTER="" # prompt line, filled by _newp_footer
 NAV_NEWP_FILE=""   # after Enter: the file holding the prompt, "" for none
+NAV_NEWP_PROFILE="" # the profile the session will start with (nav-profile.sh)
 
 # The prompt line, into NAV_NEWP_FOOTER. Returns 1 when the prompt is
 # closed. The input is cut from the left so the end being typed stays seen.
+# The chosen profile's name shows ahead of the ❯ when it is not claude, and
+# Ctrl-P cycles it (REQ-012-023).
 _newp_footer() {
     NAV_NEWP_FOOTER=""
     [[ $NAV_NEWP_PROMPT -eq 1 ]] || return 1
-    local room=36
+    local room=36 tag="" keys="↵:start esc:cancel"
     if [[ "$NAV_NEWP_NAME" == *" → "* ]]; then room=20; fi
+    if [[ -n "$NAV_NEWP_PROFILE" && "$NAV_NEWP_PROFILE" != "$PROFILE_CLAUDE" ]]; then
+        tag=" [${NAV_NEWP_PROFILE}]"
+    fi
+    ((${#PROFILE_NAMES[@]} > 1)) && keys="↵:start ^P:profile esc:cancel"
     _quick_cmd_tail "$NAV_NEWP_INPUT" "$room"
-    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}❯ ${QUICK_CMD_TAIL}▏  ↵:start esc:cancel"
+    NAV_NEWP_FOOTER="${NAV_NEWP_NAME}${tag}❯ ${QUICK_CMD_TAIL}▏  ${keys}"
     return 0
 }
 
@@ -108,6 +115,9 @@ new_session_prompt() {
                 ;;
             $'\x15') # Ctrl-U
                 NAV_NEWP_INPUT=""
+                ;;
+            $'\x10') # Ctrl-P: the next profile for the session to start with
+                _profile_cycle_new
                 ;;
             [[:cntrl:]]) continue ;;
             *) NAV_NEWP_INPUT+="$key" ;;
