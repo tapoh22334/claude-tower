@@ -69,10 +69,18 @@
       ],
       "what": "PR の前のレビューと修正を繰り返す",
       "max": 2,
-      "count": 0
+      "count": 2,
+      "done": true
     }
   ],
-  "owner_decisions": [],
+  "owner_decisions": [
+    {
+      "loop": "code-review",
+      "after": 2,
+      "decision": "stop",
+      "reason": "1 回目で見つかった CONFIRMED(制御文字だけの profile が --profile \"\" として CLI に渡る)を修正し、2 回目のレビューではコードの欠陥は残らなかった。残る指摘は nit と、これから行う ship の作業である。回数の延長は不要なので、このループを終えて ship に進む"
+    }
+  ],
   "premises": [
     {
       "text": "完了条件は PR の作成と CI の通過までとし、マージと反映は本人が見てから決める",

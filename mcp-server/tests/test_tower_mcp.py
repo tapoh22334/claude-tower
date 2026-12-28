@@ -122,6 +122,16 @@ def test_list_sessions_most_recent_first_with_readable_age(fake_tower):
     assert rows[2]["name"] == "音ライブラリ"
 
 
+def test_list_sessions_reports_the_profile_of_each_session(fake_tower):
+    # REQ-012-025: tower list --json carries profile; a row without one is claude.
+    data = json.loads((fake_tower.dir / "list.json").read_text())
+    next(row for row in data if row["id"] == "tower_aaa")["profile"] = "deepseek"
+    (fake_tower.dir / "list.json").write_text(json.dumps(data))
+    rows = {r["id"]: r for r in tower_mcp.list_sessions()}
+    assert rows["tower_aaa"]["profile"] == "deepseek"
+    assert rows["tower_bbb"]["profile"] == "claude"
+
+
 def test_summary_names_a_session_sharing_the_conversation_only_when_there_is_one():
     row = {"id": "tower_x", "state": "active", "shares_conversation_with": "tower_y"}
     assert tower_mcp._summary(row)["shares_conversation_with"] == "tower_y"
@@ -319,6 +329,34 @@ def test_start_session_unknown_project_is_a_tool_error(fake_tower, tmp_path, mon
     monkeypatch.setattr(tower_mcp.Path, "home", staticmethod(lambda: tmp_path / "nohome"))
     with pytest.raises(ToolError, match="No project"):
         tower_mcp.start_session("nothing-here")
+
+
+def test_start_session_passes_a_profile_only_when_given(fake_tower, tmp_path):
+    # REQ-012-025: profile goes to tower open --profile; without it the CLI picks the default.
+    proj = tmp_path / "p"
+    proj.mkdir()
+    tower_mcp.start_session(str(proj), profile="deepseek")
+    tower_mcp.start_session(str(proj), "go", profile="deepseek")
+    tower_mcp.start_session(str(proj))
+    calls = [c for c in fake_tower.log.read_text().splitlines() if c.startswith("open ")]
+    assert calls == [
+        f"open {proj} --no-group --profile deepseek",
+        f"open {proj} --no-group --profile deepseek --prompt-file - --wait",
+        f"open {proj} --no-group",
+    ]
+
+
+def test_start_session_strips_control_characters_from_the_profile(fake_tower, tmp_path):
+    # REQ-012-025: control characters are removed; a profile left empty is not passed.
+    proj = tmp_path / "p"
+    proj.mkdir()
+    tower_mcp.start_session(str(proj), profile=" deepseek\x1b ")
+    tower_mcp.start_session(str(proj), profile="\x1b ")
+    calls = [c for c in fake_tower.log.read_text().splitlines() if c.startswith("open ")]
+    assert calls == [
+        f"open {proj} --no-group --profile deepseek",
+        f"open {proj} --no-group",
+    ]
 
 
 def test_instructions_say_which_attention_values_need_the_user():
@@ -874,9 +912,46 @@ def test_ask_project_refuses_an_empty_question(fake_tower, tmp_path):
     assert "ask start" not in fake_tower.log.read_text() if fake_tower.log.exists() else True
 
 
+def test_ask_project_passes_a_profile_only_when_given(fake_tower, tmp_path, monkeypatch):
+    # REQ-012-025: profile goes to tower ask start --profile; without it the CLI picks the default.
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: None)
+    (fake_tower.dir / "ask-last.json").write_text(_ask_run("ok", "a"))
+    tower_mcp.ask_project(str(tmp_path), "q", profile="deepseek")
+    tower_mcp.ask_project(str(tmp_path), "q")
+    calls = [c for c in fake_tower.log.read_text().splitlines() if c.startswith("ask start ")]
+    assert calls == [
+        f"ask start {tmp_path} --timeout 300 --question-file - --profile deepseek",
+        f"ask start {tmp_path} --timeout 300 --question-file -",
+    ]
+
+
+def test_ask_project_strips_control_characters_from_the_profile(fake_tower, tmp_path, monkeypatch):
+    # REQ-012-025: control characters are removed; a profile left empty is not passed.
+    monkeypatch.setattr(tower_mcp, "_sleep", lambda s: None)
+    (fake_tower.dir / "ask-last.json").write_text(_ask_run("ok", "a"))
+    tower_mcp.ask_project(str(tmp_path), "q", profile=" deepseek\x1b ")
+    tower_mcp.ask_project(str(tmp_path), "q", profile="\x1b ")
+    calls = [c for c in fake_tower.log.read_text().splitlines() if c.startswith("ask start ")]
+    assert calls == [
+        f"ask start {tmp_path} --timeout 300 --question-file - --profile deepseek",
+        f"ask start {tmp_path} --timeout 300 --question-file -",
+    ]
+
+
 def test_ask_tools_are_registered():
     names = {fn.__name__ for fn in tower_mcp.TOOLS}
     assert {"ask_project", "wait_for_ask"} <= names
+
+
+async def test_start_and_ask_tools_offer_a_profile():
+    # REQ-012-025: a client sees profile as an optional string argument of both tools.
+    server = tower_mcp.build(no_auth=True)
+    async with Client(server) as c:
+        tools = {t.name: t for t in await c.list_tools()}
+    for name in ("start_session", "ask_project"):
+        props = tools[name].inputSchema["properties"]
+        assert "profile" in props and props["profile"]["type"] == "string"
+        assert "profile" not in tools[name].inputSchema.get("required", [])
 
 
 # --- list_projects (010-mcp-list-projects, #235) ---------------------------
