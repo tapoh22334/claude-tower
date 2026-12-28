@@ -1,0 +1,133 @@
+{
+  "id": "2026-12-28-mcp-profile-tests",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/268",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "fix",
+    "traits": {
+      "heavy": false,
+      "minor": false,
+      "ui": false,
+      "presented": false,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": false,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼文(2026-12-28):「Tower の MCP の start_session(必要なら ask_project も)で、プロファイルを指定できるようにする。完了条件はPR作成とCI通過まで。マージと反映は本人が見てから決める」「現状の実装がすでにある場合は、その旨と根拠を確かめてから、足りない分だけを直す」。観測(origin/main c17287c): mcp-server/tower_mcp.py の start_session は profile を受け取り --profile を tower open に渡し(620〜645 行)、ask_project も --profile を tower ask start に渡し(793〜814 行)、_summary が profile を返す(210〜211 行)。commit d8752cf、PR #266 でマージ済みで、導入先 ~/.tmux/plugins/claude-tower も同じ commit、tower-mcp.service は 11:03:49 に再起動済み。FastMCP のツール定義の入力にも start_session と ask_project の profile がある。一方 mcp-server/tests/test_tower_mcp.py には profile の文字が 1 件もなく、value/012-provider-profiles/impl-map.md が 025 の試験を pytest と書いているのに実体がない。新しい振る舞い・画面・モード・コマンドは増やさず、属性の値も変えないので heavy は false。kind=fix・minor=false(テストだけの追加で、文書だけの修正でも本人の判断の反映だけでもない)。ui・presented は false(画面と文言を変えない)。installed は true(サービスは導入先の plugin から動く)が、依頼文が PR と CI までを完了条件としマージと反映は本人が決めるため、deploy は skipped に理由を書く。"
+  },
+  "inputs": [
+    "request"
+  ],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "症状の語で既存の Issue を探し(該当なし)、manifest で #268 を作って Project に載せた。実装がすでに #266 でマージ済みで、足りないのは MCP の profile を確かめる pytest の試験であることを確かめた。worktree(~/working/claude-tower-mcp-profile、枝 test/mcp-profile)を origin/main から作った"
+    },
+    {
+      "part": "tdd-change",
+      "why": "mcp-server/tests/test_tower_mcp.py に REQ-012-025 の試験を足す。start_session(prompt の有無)と ask_project が profile を指定したときだけ tower CLI に --profile を渡すこと、list_sessions が各セッションの profile を返し記録のない行を claude とすること、MCP のツール定義が profile を受けることを、fake tower の呼び出し記録で確かめる。実装は既にあるため、profile の受け渡しを一時的に外した変異で試験が落ちる(RED)ことを確かめてから元に戻し、GREEN にする"
+    },
+    {
+      "part": "code-review",
+      "why": "PR の前に、mcp-server の差分を code-practice-reviewer で見る。CLAUDE.md が名指しする tower-reviewer は tmux-plugin/ 向けで、この差分に tmux-plugin は含まれない。試験が REQ-012-025 の 3 点(profile の受け渡し、既定の解決は CLI に任せる、list_sessions の profile)を実際に捕まえるかを見る。CONFIRMED は直す"
+    },
+    {
+      "part": "ship",
+      "why": "依頼文の完了条件は PR の作成と CI の通過までで、マージと反映は本人が見てから決める。ブランチを push して PR を作り、本文に compose.py notice の出力と完了条件ごとの試験の結果を書き、ja-review を通して stamp する。gh-ci-wait でチェックが 1 件以上あり、すべて pass か skipping であることを確かめたら止め、マージはしない。Issue #268 には、何を・なぜそう直したかと CI の結果のコメントを書き、ja-review を通して stamp してから投稿する。Issue #268 は PR の Closes で閉じる(マージは本人が行う)。マージ後に `make -C ~/.tmux/plugins/claude-tower update` と tower-mcp.service の再起動で反映できることを PR に書く"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・作業データ・worktree を片付け、Tower でこのセッションを完了にする。PR のマージと反映は本人の作業として残す"
+    }
+  ],
+  "skipped": [
+    {
+      "part": "deploy",
+      "reason": "依頼文が「完了条件はPR作成とCI通過まで。マージと反映は本人が見てから決める」と定めているため、マージ後の反映(make -C ~/.tmux/plugins/claude-tower update と tower-mcp.service の再起動)は実行しない。手順は PR の本文に書く"
+    }
+  ],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "完了条件は PR の作成と CI の通過までとし、マージと反映は本人が見てから決める",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-28)「完了条件はPR作成とCI通過まで。マージと反映は本人が見てから決める」"
+    },
+    {
+      "text": "現状の実装がすでにある場合は、その旨と根拠を確かめてから、足りない分だけを直す",
+      "origin": "session",
+      "source": "セッションに渡された /full-auto の条件(指揮者が足した条件で、本人の依頼文にはない)"
+    },
+    {
+      "text": "作業は一つの PR にとどめる",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "依頼文(2026-12-28)「作業は一つの PR にとどめる(費用を測る試験のため)」"
+    },
+    {
+      "text": "共有のチェックアウト(~/working/claude-tower)では作業せず、worktree を切って作業する",
+      "origin": "session",
+      "source": "セッションに渡された /full-auto の条件(指揮者が足した条件で、本人の依頼文にはない)"
+    },
+    {
+      "text": "MCP は tower CLI を呼んで結果の形を変えるだけにし、プロファイルの解決と検証は CLI に置く",
+      "origin": "session",
+      "source": "mcp-server/tower_mcp.py 冒頭の説明と既存の start_session・ask_project の作り"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "premises の 2 番目「現状の実装がすでにある場合は、その旨と根拠を確かめてから、足りない分だけを直す」と 4 番目「共有のチェックアウトでは作業せず、worktree を切って作業する」が origin: owner・commitment: firm・source「依頼文(2026-12-28)」になっているが、本人が指揮者に送った原文には依頼文の引用と「一つの PR にとどめる」しかなく、この 2 条件は指揮者が /full-auto の引数に足したものである。厳密には origin は session(または vf-compose 手順 0・共有チェックアウトの慣習を根拠にした standard)であり、本人の本決めではない。もっとも、どちらの条件も事実として成り立ち、列の段はどちらに従っても同じになるため、実行を妨げるものではない。",
+            "severity": "note",
+            "resolution": "premises の 2 番目と 4 番目を origin: session に直し、source を「セッションに渡された /full-auto の条件(指揮者が足した条件で、本人の依頼文にはない)」にした"
+          },
+          {
+            "claim": "ship の段は Issue #268 を「PR の Closes で閉じる(マージは本人が行う)」としているが、どの段も #268 に「何を・なぜそう直したか」と試験結果の完了コメントを書くことを定めていない。本人がマージすると GitHub の Closes だけで issue が閉じ、CLAUDE.md の「完了時に close して『何を・なぜそう直したか』をコメントに残す」が issue 側では満たされない。PR の本文に理由と結果を書くので PR には残るが、issue を閉じたときのコメントは残らない。マージを本人に委ねる指示と衝突するものではないので note とする。",
+            "severity": "note",
+            "resolution": "ship の why に、Issue #268 に何を・なぜそう直したかと CI の結果のコメントを ja-review を通して書くことを足した"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass",
+    "at_pass": {
+      "at": "2026-12-28T12:23:17+09:00",
+      "head": "c17287c1554572a345b66d676e95d6a692f0f209",
+      "base": "origin/main",
+      "changed": []
+    }
+  }
+}
