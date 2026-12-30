@@ -1,0 +1,327 @@
+{
+  "id": "2026-12-31-stop-done-sessions",
+  "issue": "https://github.com/tapoh22334/claude-tower/issues/271",
+  "target_repo": "tapoh22334/claude-tower",
+  "case": {
+    "kind": "feature",
+    "traits": {
+      "heavy": true,
+      "minor": false,
+      "ui": true,
+      "presented": true,
+      "new_system": false,
+      "new_repo": false,
+      "nfr_critical": false,
+      "tech_unknowns": false,
+      "observed_metrics": false,
+      "installed": true,
+      "bug": false,
+      "autonomous": false,
+      "learn": false,
+      "motivate": false,
+      "feel": false
+    },
+    "summary": "依頼(2026-12-31 本人、仮決め):完了の印が付いたセッションのプロセスを Tower が止め、一覧には完了のまま残す。成果物の種類は app-screen(端末)だが、画面で変わるのは、既存の要約のカードの 1 行と、プロジェクトの行の r の対象と案内文(nav-start.sh の start_under_cursor)である。観測(origin/main 05b3e86):完了の印は metadata/<id>.done で、セッションは動き続ける(lib/common.sh の mark_session_done)。休眠と再開(restore_session)、休眠の行での Enter(nav-actions.sh の open_selected)は既にある。tower send は休眠を断る。完了のカードは navigator-view.sh の show_done_card が描く。指揮者への知らせは <gid>.notices に残り、再開で配達役が起動する(lib/group-notices.sh)。heavy は true:自動で止める新しい振る舞いとコマンドが増える。ui と presented は true:カードの 1 行が変わる。installed は true:make update が要る。"
+  },
+  "inputs": [],
+  "input_refs": {},
+  "research_nodes": [],
+  "history_dir": "research/history",
+  "stages": [
+    {
+      "part": "tickets",
+      "why": "Issue は manifest で作り、Project に載せる。worktree は claude-tower-stop-done(feat/stop-done-sessions)"
+    },
+    {
+      "part": "vf-orient",
+      "why": "作らない案(一覧から外す・手動で止める・セッション自身が終了する)と比べ、価値仮説と外れ判定、要素の表を書く。本人の仮決めと作る判断を research/history に置く。フックで分かるものはフックで判定し、画面を読むほかにない判定(未送信の文字・許可の確認)はその理由を書く。本人の仮決めの節点の id は stop-done-owner-tentative とする。会話の記録から道具の名前を読むことと、本決め groups-owner-firm の関係も書く"
+    },
+    {
+      "part": "vf-articulate",
+      "why": "orient.md の要素の表に、濃淡のタグを付ける",
+      "depth": "light",
+      "depth_reason": "画面の構造を変えない。要素の表へのタグ付けで足りる"
+    },
+    {
+      "part": "vf-requirements",
+      "why": "止める条件、止めない条件、予約の記録、再開、知らせ、まとめた再開からの除外を EARS で書く。フックの記録がない既存のセッションでは、会話の記録にある予約の作成と取り消しの呼び出しから判定し、決まらないものは止めずに理由を示す、という要求を含める。対象にする予約と見張りの道具を名前で挙げ、含めないものは理由を書く。既に完了しているセッションは、明示して適用するまで止めない。tower send が再開するのは、完了で止めたセッションだけにする"
+    },
+    {
+      "part": "vf-userflows",
+      "why": "完了から停止と再開まで、止めない場合、既存の完了のセッションに適用する流れ(対象と理由の一覧を見てから、1 本、残り)を書く"
+    },
+    {
+      "part": "vf-intent",
+      "why": "要約のカードの 1 行と、r の案内文を単位にし、意図を決める"
+    },
+    {
+      "part": "design-review",
+      "why": "app-screen の企画の段の全観点を、観点ごとに 1 体で見る。vf-intent のレビューのモードも 1 体で実行する"
+    },
+    {
+      "part": "vf-harness",
+      "why": "既存の関門(bats・integration・e2e・shellcheck・mcp の pytest・tower-reviewer)を写し、この機能に固有の試験の作り方(偽の Claude の画面・試験ごとの socket・見張りを試験の外に残さない)を短く書く。PR の前に、隔離した tmux で本物の Claude を 1 本動かし、予約の記録・停止・再開を試す手順を含める"
+    },
+    {
+      "part": "vf-acceptance-write",
+      "why": "value/013-stop-done-sessions/acceptance/ に .feature と run.sh を書き、tests/test_acceptance_013.bats と mcp の pytest に対応させる。本物の tmux と偽の Claude の画面を使う。フックの記録がないセッションの予約の判定も含める"
+    },
+    {
+      "part": "vf-construct",
+      "why": "lib/stop-done.sh・scripts/session-stop.sh・監視プロセス・session-hook.sh の予約の記録・会話の記録からの予約の判定・session-send.sh の再開・nav-start.sh の対象と案内文・navigator-view.sh・MCP・README・skills/tower を変える。監視プロセスは確認のたびに自分を起動し直し、更新前のコードで動き続けないようにする。まとめた再開の 3 つの経路(r・MCP の all_dormant・スキルの手順)から完了のセッションを外し、休眠には送れないと書いた説明 3 か所をそろえる"
+    },
+    {
+      "part": "code-review",
+      "why": "tmux-plugin の差分は tower-reviewer が見る。別の 1 体が、作業を失わせる条件の抜けを反証する"
+    },
+    {
+      "part": "screen-review",
+      "why": "要約のカードと、r の案内文の実際の画面を撮り、design-lenses の画面の段で見る",
+      "depth": "standard",
+      "depth_reason": "既存のカードに 1 行を足し、止めた・止めていないの状態の違いを加える。表の「要素を足す」に当たる"
+    },
+    {
+      "part": "vf-acceptance-run",
+      "why": "run.sh と、make test・lint・integration・e2e・mcp の pytest を実行する。MCP のサービスと同じ PATH で監視プロセスを起動し、動くことも確かめる"
+    },
+    {
+      "part": "vf-trace",
+      "why": "要求・フロー・受入シナリオの対応を trace.md に出力する"
+    },
+    {
+      "part": "ship",
+      "why": "research/history の判断の記録と rh.py check を確かめてから PR を作る。本文は ja-review を通し、compose.py notice の出力を貼る。gh-ci-wait で確かめてマージする"
+    },
+    {
+      "part": "deploy",
+      "why": "(1) 更新の前にメモリを測る。(2) make update で導入した Tower と MCP サーバーを更新し、~/working/claude-tower が main で無変更なら pull --ff-only で skills/tower を届ける。(3) 既存の完了のセッションについて、止める・止めない・理由の一覧を出して確かめる。(4) 1 本で停止と再開を確かめる。(5) 残りに適用し、メモリを測って比べる。(6) 仕掛かりの台帳が指す依頼元の Issue に、一覧から外した件・この作業の Issue へのリンク・結果の 3 つをコメントする"
+    },
+    {
+      "part": "safe-close",
+      "why": "記録・worktree・一時データを片付け、Tower で完了にする"
+    }
+  ],
+  "skipped": [
+    {
+      "part": "vf-ux",
+      "reason": "新しい画面とキーがない。止めた行の Enter は休眠の行の既存の動きを使い、プロジェクトの行の r は対象から完了のセッションを外して案内文を直すだけである"
+    },
+    {
+      "part": "usecase-review",
+      "reason": "画面の要素が 1 行だけで、使う場面(完了のセッションがメモリを使い続ける)は Issue の「背景」の測定と本人の依頼で確かめてある"
+    },
+    {
+      "part": "vf-ui",
+      "reason": "新しい見た目を決めない。既存のカードの色と字下げで 1 行を書く"
+    }
+  ],
+  "owner": {
+    "held_by": "組んだセッション",
+    "note": "上限に達したら、続ける・打ち切る・委ねるを決めて owner_decisions に書く(vf-compose の「工程の責任者」)"
+  },
+  "loops": [
+    {
+      "name": "design-review",
+      "parts": [
+        "design-review"
+      ],
+      "what": "観点ごとのレビューと設計の文書の修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "code-review",
+      "parts": [
+        "code-review"
+      ],
+      "what": "PR の前のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "screen-review",
+      "parts": [
+        "screen-review"
+      ],
+      "what": "画面のレビューと修正を繰り返す",
+      "max": 2,
+      "count": 0
+    },
+    {
+      "name": "vf-acceptance-run",
+      "parts": [
+        "vf-acceptance-run"
+      ],
+      "what": "受入で外れたときに vf-construct へ戻り、走らせ直す",
+      "max": 2,
+      "count": 0
+    }
+  ],
+  "owner_decisions": [],
+  "premises": [
+    {
+      "text": "完了の印をきっかけに、Tower の側が止める",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "stop-done-owner-tentative"
+    },
+    {
+      "text": "一覧から外す操作は、本人が確かめてから行う",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "stop-done-owner-tentative"
+    },
+    {
+      "text": "予約や見張りが残るものは、止めずに知らせる",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "stop-done-owner-tentative"
+    },
+    {
+      "text": "既存の完了のセッションには、1 本で確かめてから広げる",
+      "origin": "owner",
+      "commitment": "tentative",
+      "source": "stop-done-owner-tentative"
+    },
+    {
+      "text": "判断できないときは止めない",
+      "origin": "session",
+      "source": "https://github.com/tapoh22334/claude-tower/issues/271"
+    },
+    {
+      "text": "状態は、画面の中身ではなくフックで判定する",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "session-state-history-owner-firm"
+    },
+    {
+      "text": "Tower を Claude Code に依存させない(グループの設計での表明)",
+      "origin": "owner",
+      "commitment": "firm",
+      "source": "groups-owner-firm"
+    }
+  ],
+  "review": {
+    "reviewer": "adversarial",
+    "max_rounds": 3,
+    "rounds": [
+      {
+        "verdict": "revise",
+        "findings": [
+          {
+            "claim": "既存の完了のセッションで予約の有無を判定する方法が、どの段にもない",
+            "severity": "block",
+            "resolution": "vf-requirements・vf-acceptance-write・vf-construct・deploy に、会話の記録からの判定と、適用前の一覧の確認を足した。なお、tool_use の項だけを数えると、CronCreate か ScheduleWakeup を呼んだ完了のセッションは 60 本のうち 1 本で、取り消しも記録されていた"
+          },
+          {
+            "claim": "design-review を 1 体にまとめるのは決まりに反する",
+            "severity": "block",
+            "resolution": "観点ごとに 1 体と、vf-intent のレビューのモード 1 体に直した"
+          },
+          {
+            "claim": "screen-review は light ではなく standard に当たる",
+            "severity": "note",
+            "resolution": "standard に直した"
+          },
+          {
+            "claim": "vf-articulate は省かず light で置く",
+            "severity": "note",
+            "resolution": "light の段を置いた"
+          },
+          {
+            "claim": "プロジェクトの行の r と案内文も変わる",
+            "severity": "note",
+            "resolution": "summary・vf-ux の省略の理由・screen-review に足した"
+          },
+          {
+            "claim": "関係する本決め 2 件が premises にない",
+            "severity": "note",
+            "resolution": "足した"
+          },
+          {
+            "claim": "MCP サービスの環境での監視プロセスの確認がない",
+            "severity": "note",
+            "resolution": "vf-acceptance-run に足し、起動し直す作りを vf-construct に書いた"
+          },
+          {
+            "claim": "acceptance の .feature と run.sh が why にない",
+            "severity": "note",
+            "resolution": "足した"
+          },
+          {
+            "claim": "コメント先の Issue が分からない",
+            "severity": "note",
+            "resolution": "仕掛かりの台帳を指した"
+          },
+          {
+            "claim": "deploy の測定の順序と skills/tower の届け方",
+            "severity": "note",
+            "resolution": "順序と pull を書いた"
+          },
+          {
+            "claim": "ship の why に記録・rh.py check・ja-review・notice がない",
+            "severity": "note",
+            "resolution": "書いた"
+          }
+        ]
+      },
+      {
+        "verdict": "pass",
+        "findings": [
+          {
+            "claim": "deploy のコメントの 3 項目",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "予約と見張りの範囲",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "まとめた再開の 3 つの経路",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "休眠に送れないと書いた説明 3 か所",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "PR の前に本物の Claude で試す",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "既存のセッションを自動で止めない要求",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "vf-trace を置く",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "仮決めの節点の id",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          },
+          {
+            "claim": "本決め groups-owner-firm との関係",
+            "severity": "note",
+            "resolution": "why か段に書いた"
+          }
+        ]
+      }
+    ],
+    "verdict": "pass",
+    "at_pass": {
+      "at": "2026-12-31T00:57:12+09:00",
+      "head": "05b3e86d231350ad2c37794594f17605af6c73d6",
+      "base": "origin/main",
+      "changed": []
+    }
+  }
+}
