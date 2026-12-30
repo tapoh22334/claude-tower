@@ -139,8 +139,8 @@ if ! session_tmux has-session -t "=$SESSION" 2>/dev/null; then
         handle_error "Session not found: $SESSION"
         exit 1
     fi
-elif ((WAS_DONE && !FORCE)) && session_coming_up "$SESSION" && ! session_start_for_send "$SESSION"; then
-    handle_error "Not sent: $SESSION was just opened, and $START_WHY. Nothing was typed. Look with 'tower capture $SESSION', then send again"
+elif ((WAS_DONE && !FORCE)) && ! session_has_input "$SESSION" && ! session_start_for_send "$SESSION"; then
+    handle_error "Not sent: in $SESSION, $START_WHY. Nothing was typed. Look with 'tower capture $SESSION' or open it in the Navigator, then send again"
     exit 1
 fi
 

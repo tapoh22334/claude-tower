@@ -26,6 +26,9 @@
 #   CLAUDE_TOWER_STOP_QUIET       seconds without a change first (60)
 #   CLAUDE_TOWER_STOP_INTERVAL    seconds between two looks (20)
 
+# shellcheck source=transcript-schedules.sh
+source "${BASH_SOURCE[0]%/*}/transcript-schedules.sh"
+
 TOWER_STOP_WATCH="$(cd "${BASH_SOURCE[0]%/*}/../scripts" && pwd)/stop-watch.sh"
 
 # A reopened session is one the person came back to: leave it this long.
@@ -111,59 +114,6 @@ session_open_begin() {
 
 # --- may it be stopped? ----------------------------------------------------------
 
-# Schedules in transcript $1 that end with the process, into SCHEDULED (1/0).
-# $2 = 1 leaves CronCreate out: the hook has told. A one-time schedule that has
-# run still counts, for nothing in the transcript says it ran.
-# Only the call itself counts. The tool's name also stands in the lists of
-# tools, in the record of its result, and in whatever text quotes it.
-SCHEDULED=0
-transcript_schedules_set() {
-    local jsonl="$1" skip_cron="${2:-0}" out line n t delay
-    local cron=0 watch=0 wake="" now
-    local -A seen=()
-    SCHEDULED=0
-    out=$(LC_ALL=C grep -aE '"type":"tool_use","id":"[^"]+","name":"(CronCreate|CronDelete|ScheduleWakeup|[A-Za-z0-9_-]*__(un)?watch)"' "$jsonl" 2>/dev/null |
-        LC_ALL=C grep -aoE '"type":"tool_use","id":"[^"]+","name":"(CronCreate|CronDelete|ScheduleWakeup|[A-Za-z0-9_-]*__(un)?watch)"|"delaySeconds":[0-9]+|"stop":true|"timestamp":"[^"]+"') || out=""
-    while IFS= read -r line; do
-        case "$line" in
-            '"type":'*)
-                n="${line##*\"name\":\"}"
-                n="${n%\"}"
-                t="${line#*\"id\":\"}"
-                t="${t%%\"*}"
-                if [[ -n "${seen[$t]+set}" ]]; then
-                    n=""
-                    continue
-                fi
-                seen[$t]=1
-                case "$n" in
-                    CronCreate) cron=$((cron + 1)) ;;
-                    # Never below none: a deletion tried twice, or of nothing,
-                    # must not hide the next one that is made.
-                    CronDelete) cron=$((cron > 0 ? cron - 1 : 0)) ;;
-                    *__unwatch) watch=$((watch > 0 ? watch - 1 : 0)) ;;
-                    *__watch) watch=$((watch + 1)) ;;
-                    ScheduleWakeup)
-                        wake="" delay=3600
-                        ;;
-                esac
-                ;;
-            '"delaySeconds":'*) [[ "${n:-}" == ScheduleWakeup ]] && delay="${line#*:}" ;;
-            '"stop":true') [[ "${n:-}" == ScheduleWakeup ]] && delay=0 ;;
-            '"timestamp":'*)
-                [[ "${n:-}" == ScheduleWakeup ]] || continue
-                t="${line#*:\"}"
-                t=$(date -d "${t%\"}" +%s 2>/dev/null) || t=0
-                if ((delay > 0 && t > 0)); then wake=$((t + delay + 300)); else wake=0; fi
-                n=""
-                ;;
-        esac
-    done <<<"$out"
-    printf -v now '%(%s)T' -1
-    if ((skip_cron)); then cron=0; fi
-    if ((cron > 0 || watch > 0)) || [[ -n "$wake" && "$wake" -gt "$now" ]]; then SCHEDULED=1; fi
-}
-
 # What the last end of a turn said, into PENDING_TASKS and PENDING_CRONS (1, 0
 # or "" when unknown). Only while nothing has happened since: an interrupted
 # turn or a restart leaves an older answer behind. Reads HOOK_TS.
@@ -202,7 +152,7 @@ _mode_line_counts_work() {
 # list's scanner wants a token count in it, which long thinking does not show;
 # a missed spinner there is a wrong mark, here it is a lost turn.
 _turn_timer_shown() {
-    local LC_ALL=C re=$'(^|\n)[^ \n]+ [^\n(]*… \\(([0-9]+h )?([0-9]+m )?[0-9]+s ·'
+    local LC_ALL=C re=$'(^|\n)[^ \n]+ [^\n]*… \\(([0-9]+h )?([0-9]+m )?[0-9]+s ·'
     [[ "$1" =~ $re ]]
 }
 
@@ -296,7 +246,7 @@ _stop_check_live() {
         return 1
     fi
     # Ctrl+S puts the text aside: the input is empty, the text is not sent.
-    if [[ -n "${PANE_INPUT//[[:space:]]/}" || "$text" == *" Stashed ("* ]]; then
+    if [[ -n "${PANE_INPUT//[[:space:]]/}" || "$text" == *"Stashed (auto-restores"* ]]; then
         STOP_WHY="its input holds text that was not sent"
         return 1
     fi
@@ -445,13 +395,10 @@ _resume_question_set() {
     return 1
 }
 
-# Was session $1 opened within the last minute, and shows no input yet?
-session_coming_up() {
-    local at now
-    at=$(stat -c %Y "${TOWER_METADATA_DIR}/locks/$1" 2>/dev/null) || return 1
-    printf -v now '%(%s)T' -1
-    ((now - at < 60)) || return 1
-    ! pane_input_set "$(session_tmux capture-pane -e -p -t "=$1:^" 2>/dev/null)"
+# Does session $1 show an input to type into? Not while it is coming up, nor
+# when claude has ended: a message typed then is lost, or runs in a shell.
+session_has_input() {
+    pane_input_set "$(session_tmux capture-pane -e -p -t "=$1:^" 2>/dev/null)"
 }
 
 # Start stopped session $1 and wait until its input is there and empty.

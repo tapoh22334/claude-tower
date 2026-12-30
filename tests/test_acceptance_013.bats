@@ -204,9 +204,14 @@ _use() { printf '{"message":{"content":[{"type":"tool_use","id":"%s","name":"%s"
     _is 1
     _use t53 CronDelete '{}' >>"$f"
     _is 0
-    _use t6 mcp__artifacts__watch '{}' >>"$f"
+    # A watch belongs to one artifact, named by its id or a link.
+    a=11111111-0000-4000-8000-000000000001 b=22222222-0000-4000-8000-000000000002
+    _use t6 mcp__artifacts__watch "{\"slug\":\"https://x.test/$a\"}" >>"$f"
+    _use t61 mcp__artifacts__watch "{\"slug\":\"$a\"}" >>"$f"
     _is 1
-    _use t7 mcp__artifacts__unwatch '{}' >>"$f"
+    _use t62 mcp__artifacts__unwatch "{\"slug\":\"$b\"}" >>"$f"
+    _is 1
+    _use t7 mcp__artifacts__unwatch "{\"slug\":\"$a\"}" >>"$f"
     _is 0
     _run "$A"
     _use t8 CronCreate '{}' >>"$(_jsonl "$A")"
@@ -306,7 +311,22 @@ _use() { printf '{"message":{"content":[{"type":"tool_use","id":"%s","name":"%s"
     done_card_key_set "$A"
     [[ "$DONE_KEY" == *"Stopped. Opening"* ]]
     rm "$(_jsonl "$A")"
-    [[ "$(show_done_card "$A")" == *"Stopped. It cannot be reopened"* ]]
+    out=$(show_done_card "$A")
+    [[ "$out" == *"Stopped. It cannot be reopened"*"D: delete it"* && "$out" != *"Enter: open"* ]]
+}
+
+@test "delete: the reason is folded inside the box, and only what would be lost is named" {
+    source "$PROJECT_ROOT/tmux-plugin/scripts/navigator-list.sh"
+    set +e
+    _run "$A"
+    _mark "$A"
+    TOWER_TERM_COLS=36
+    rest_write "$A" "a question on its screen waits for your answer"
+    out=$(confirm_delete_selected "$A" <<<n)
+    [[ "$out" == *"│ Still running: a question on its"*$'\n'"│ screen waits for your answer"*"Confirm?"* ]]
+    rest_write "$A" "Tower cannot read its screen"
+    out=$(confirm_delete_selected "$A" <<<n)
+    [[ "$out" == *"Confirm?"* && "$out" != *"Still running"* ]]
 }
 
 @test "止めたセッションを Enter で開くと、同じ会話が再開し、完了の印が残る" {
@@ -368,6 +388,11 @@ _use() { printf '{"message":{"content":[{"type":"tool_use","id":"%s","name":"%s"
     [ "$status" -eq 1 ]
     [[ "$stderr" == *"did not appear within 3 seconds"* ]]
     ! grep -q "one more" "$F/log"
+    # Sent again as told, it still waits for the input.
+    CLAUDE_TOWER_SEND_START_TIMEOUT=3 run --separate-stderr "$T" send "$A" "one more thing"
+    [ "$status" -eq 1 ]
+    ! grep -q "one more" "$F/log"
+    is_session_done "$A"
 }
 
 @test "完了の印のない休眠のセッションに送ると、従来どおり断られる" {
@@ -475,7 +500,13 @@ SH
     started=()
     start_under_cursor "dir:$WORK"
     [ "${#started[@]}" = 0 ]
-    [ "$NAV_FOOT_MSG" = "Only done sessions are dormant here; r skips them, Enter opens one" ]
+    [ "$NAV_FOOT_MSG" = "Only done sessions are dormant here; r skips them, Enter on a ✔ row opens it" ]
+    # A failure does not hide the count.
+    clear_session_done "$B"
+    _start_one_session() { return 1; }
+    start_under_cursor "dir:$WORK"
+    [ "$NAV_FOOT_MSG" = "Started 0, 1 failed, 1 done left stopped" ]
+    _start_one_session() { started+=("$1"); }
     # One row named by the cursor starts, done or not.
     set_nav_selected "$A"
     start_under_cursor "$A"

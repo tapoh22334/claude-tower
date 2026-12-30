@@ -47,7 +47,7 @@
 
 ### U-03 `r` の案内文
 - 意図の文: 利用者は、`r` が完了のものを始めなかったことを知り、必要なら 1 本を開く。
-- 文言: 完了のものだけが休眠しているとき `Only done sessions are dormant here; r skips them, Enter opens one`。混ざるとき `Started 3 session(s), 2 done left stopped`
+- 文言: 完了のものだけが休眠しているとき `Only done sessions are dormant here; r skips them, Enter on a ✔ row opens it`。混ざるとき `Started 3 session(s), 2 done left stopped`。一部が失敗したとき `Started 2, 1 failed, 2 done left stopped: <理由>`
 - 次のキーを押すまで残す
 - 検証の形: 文を読んで次の操作がわかる
 

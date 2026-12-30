@@ -105,7 +105,7 @@ start_under_cursor() {
         done
         if ((${#ids[@]} == 0 && skipped > 0)); then
             # Stays until the next key: too long for a hint that goes by itself.
-            NAV_FOOT_MSG="Only done sessions are dormant here; r skips them, Enter opens one"
+            NAV_FOOT_MSG="Only done sessions are dormant here; r skips them, Enter on a ✔ row opens it"
         elif ((${#ids[@]} == 0)); then
             _nav_hint "No dormant session in this project"
         else
@@ -146,7 +146,9 @@ start_under_cursor() {
     fi
     if _row_is_project "$shown"; then
         if ((failed > 0)); then
-            _nav_hint "Started ${started}, ${failed} failed${NAV_START_ERR:+: $NAV_START_ERR}"
+            NAV_FOOT_MSG="Started ${started}, ${failed} failed"
+            if ((skipped > 0)); then NAV_FOOT_MSG+=", ${skipped} done left stopped"; fi
+            NAV_FOOT_MSG+="${NAV_START_ERR:+: $NAV_START_ERR}"
         elif ((skipped > 0)); then
             NAV_FOOT_MSG="Started ${started} session(s), ${skipped} done left stopped"
         else

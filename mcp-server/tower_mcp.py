@@ -51,8 +51,9 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 REPO = Path(__file__).resolve().parent.parent
 TOWER_SH = os.environ.get("TOWER_SH", str(REPO / "tmux-plugin" / "scripts" / "tower.sh"))
 CLI_TIMEOUT = 60
-# A done session is started again before it is sent to, which can take a minute.
-SEND_TIMEOUT = 120
+# A done session is started again before it is sent to, which can take a minute,
+# after another send that does the same. Cut short, a text could stay unsent.
+SEND_TIMEOUT = 160
 PUBLIC_PORT = 8765
 OWNER_GITHUB_ID = "20082385"  # tapoh22334
 CLAUDE_REDIRECT_URIS = [

@@ -21,7 +21,7 @@ draw() {
         resume) printf '────────────\nThis session is large.\n❯ 1. Resume from summary (instant, recommended)\n  2. Resume full session as-is\n'; return ;;
         blank) printf 'loading\n'; return ;;
         turn) above="✻ Working… (1m 19s · ↓ 3.8k tokens)" ;;
-        thinking) above="✻ Working… (1h 2m 3s · thinking)" ;;
+        thinking) above="✻ Running tests (unit)… (1h 2m 3s · thinking)" ;;
         stash) above="› Stashed (auto-restores after submit)" ;;
         mcp) mode="  ⏵⏵ auto mode on · 1 MCP task · ← 5 agents" ;;
     esac

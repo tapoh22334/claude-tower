@@ -165,10 +165,14 @@ teardown() {
     [[ "$output" == *"✔ ${A}"* ]]
 }
 
+# A program that shows Claude's input box: nothing is typed into a done
+# session that shows none (#271).
+AT_INPUT="printf '\\033[39m❯\\302\\240\\n────\\n'; exec cat"
+
 # --- tower send / delete ----------------------------------------------------------
 
 @test "send: a new message takes the done mark off" {
-    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "$AT_INPUT"
     mark_session_done "tower_$A" "$SUMMARY"
     run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" "more work"
     [ "$status" -eq 0 ]
@@ -378,7 +382,7 @@ _safe_close_entries() {
 }
 
 @test "send: /safe-close keeps the done mark" {
-    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "$AT_INPUT"
     mark_session_done "tower_$A" "$SUMMARY"
     run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" "/safe-close"
     [ "$status" -eq 0 ]
@@ -386,7 +390,7 @@ _safe_close_entries() {
 }
 
 @test "send: another command that starts with /safe-close takes the mark off" {
-    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "$AT_INPUT"
     mark_session_done "tower_$A" "$SUMMARY"
     run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" "/safe-closer"
     [ "$status" -eq 0 ]
@@ -394,7 +398,7 @@ _safe_close_entries() {
 }
 
 @test "send: /safe-close after a space is not the command and takes the mark off" {
-    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "cat"
+    session_tmux new-session -d -s "tower_$A" -x 120 -y 30 -c "$WORK" "$AT_INPUT"
     mark_session_done "tower_$A" "$SUMMARY"
     run --separate-stderr env CLAUDE_TOWER_SEND_ENTER_DELAY=0 "$T" send "tower_$A" " /safe-close"
     [ "$status" -eq 0 ]

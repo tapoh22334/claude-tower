@@ -9,7 +9,7 @@ feature-id: 013-stop-done-sessions
 | D1 | 作業中のセッションを止める | 新しい種類 | 止めない条件ごとの受入シナリオ。判定できないときに止めないことの試験 |
 | D2 | 監視プロセスが、呼び出し元のファイル記述子を保持して呼び出し元を待たせる | #194・#239 | `tower done` が `$(...)` の中ですぐに戻ることの試験 |
 | D3 | 違う tmux を読み、動いているセッションを「いない」と判定する | #247 | 接続できないときに、停止の対象の記録が残ることの試験 |
-| D4 | 模擬の Claude では通り、本物では動かない | #194・#264 | 本物の Claude での停止と再開 |
+| D4 | 模擬の Claude では通り、本物では動かない | #194・#264 | 実際の Claude での停止と再開 |
 | D5 | 動いている会話を 2 つのプロセスが書く | #176 | プロセスの終了を待ち、停止の完了とする |
 | D6 | 停止と送信・再開が重なり、文を失う | 新しい種類 | 排他の受入シナリオ |
 | D7 | 画面と記録が食い違う | #41 ほか | カードの描き直しの試験、tower-reviewer |
@@ -23,7 +23,7 @@ feature-id: 013-stop-done-sessions
 | 既存の bats・tests/integration・tests/e2e | 受入 | 既存の動き | 回帰 |
 | pytest(mcp-server) | 受入 | supporting | 回帰 |
 | shellcheck | CI | 全部 | 引用の誤り |
-| 本物の Claude での 1 回 | PR の前と deploy | core | D4 |
+| 実際の Claude での 1 回 | PR の前と deploy | core | D4 |
 
 ## レビュー
 
@@ -45,7 +45,7 @@ feature-id: 013-stop-done-sessions
 | Claude Code の画面・フック・プロセス | `tests/fixtures/fake-claude-idle.sh` | 隔離したソケットと metadata で `tower open` を実行し、`tower done` で印を付ける。止まること、`tower send` で会話が続くことを確かめる |
 | Tower の MCP サービスの環境 | — | サービスと同じ PATH で `tower done` を実行し、監視プロセスが同じ tmux に接続することを確かめる |
 
-2026-12-31 に、本物の Claude Code 2.1.358 で次を観測した。
+2026-12-31 に、実際の Claude Code 2.1.358 で次を観測した。
 
 - 応答の終わりのフックに `background_tasks` と `session_crons` が入る。どちらも、ないときは空の配列である。
 - tmux のセッションを終了すると、Claude のプロセスは約 2 秒で終わる。

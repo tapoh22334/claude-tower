@@ -253,7 +253,7 @@ show_connecting() {
 # and the list has the focus. The summary the session left is the point; the
 # session's own screen is one i/Enter away.
 show_done_card() {
-    local session_id="$1" name="" title="" at when="" summary line
+    local session_id="$1" name="" title="" at when="" summary line keys
     local META_SESSION_NAME="" META_CREATED_AT="" META_LAUNCH_DIR="" META_LIVE_ID=""
     load_metadata "$session_id" 2>/dev/null && name="$META_SESSION_NAME"
     if [[ -z "$name" ]]; then
@@ -277,7 +277,9 @@ show_done_card() {
     echo ""
     done_card_line_set "$session_id"
     [[ -n "$DONE_CARD_LINE" ]] && echo "  $DONE_CARD_LINE"
-    echo -e "  ${C_PANE}i / Enter: open the session    D: delete it once you have checked${C_RESET}"
+    keys="i / Enter: open the session    "
+    [[ "$DONE_CARD_LINE" == *"cannot be reopened"* ]] && keys=""
+    echo -e "  ${C_PANE}${keys}D: delete it once you have checked${C_RESET}"
 }
 
 # Whether done session $1 still runs, as the card shows it, into
