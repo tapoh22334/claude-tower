@@ -1,0 +1,203 @@
+{
+ "run": "20261231-020708",
+ "runner": "bats tests/test_acceptance_013.bats + pytest",
+ "scenarios": [
+  {
+   "name": "完了の印が付くと、プロセスだけが止まり、印・要約・会話・グループは残る",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-001",
+    "REQ-013-002",
+    "REQ-013-013"
+   ],
+   "userflow": "UF-013-001"
+  },
+  {
+   "name": "応答の途中と、変化があった直後は止まらず、理由も表示されない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-003"
+   ],
+   "userflow": "UF-013-001"
+  },
+  {
+   "name": "バックグラウンドの処理がある間は止まらず、終わると止まる",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-004",
+    "REQ-013-012"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "質問が画面に出ている間は止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-005"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "予約が残っている間は止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-006"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "フックの記録がなければ、会話の記録にある予約と watch で判定する",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-006",
+    "REQ-013-007"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "送信していない文がある間と、端末で開いている間は止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-008"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "画面を読めないときと、再開できないときは止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-009"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "完了のあとに再開したセッションは、30 分は止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-010"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "tmux に接続できないときは、停止の対象の記録が残る",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-011"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "要約のカードに、動いている理由か、止まっていることが 1 行で表示される",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-012"
+   ],
+   "userflow": "UF-013-002"
+  },
+  {
+   "name": "止めたセッションを Enter で開くと、同じ会話が再開し、完了の印が残る",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-014"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "止めたセッションに送ると、再開してから文が届き、完了の印が外れる",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-015"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "要約から再開するかの確認では、全文での再開を選んで続ける",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-015"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "再開のあとに質問が出るか、入力欄が出なければ、文を入力せずに失敗を返す",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-016"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "完了の印のない休眠のセッションに送ると、従来どおり断られる",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-017"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "停止と送信が重なると、停止が終わってから再開して届く",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-018"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "まとめて再開する操作は、完了のセッションを除き、除いた数を示す",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-019"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "MCP でまとめて再開すると、完了のセッションが除かれる",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-019"
+   ],
+   "userflow": "UF-013-003"
+  },
+  {
+   "name": "止まっている指揮者への完了の知らせは残り、再開して指示を受けたあとに届く",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-020"
+   ],
+   "userflow": "UF-013-005"
+  },
+  {
+   "name": "導入の前に完了したものは自動では止まらず、tower stop で待たずに止まる",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-021",
+    "REQ-013-024"
+   ],
+   "userflow": "UF-013-004"
+  },
+  {
+   "name": "--dry-run は一覧を出力するだけで、何も止めず、記録しない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-022"
+   ],
+   "userflow": "UF-013-004"
+  },
+  {
+   "name": "完了の印がないものと、登録のないものは、理由を表示して止めない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-023"
+   ],
+   "userflow": "UF-013-004"
+  },
+  {
+   "name": "設定で無効にすると、完了の印を付けても止まらない",
+   "status": "pass",
+   "requirements": [
+    "REQ-013-025"
+   ],
+   "userflow": "UF-013-004"
+  }
+ ]
+}

@@ -4,8 +4,9 @@
 #
 # Tower passes the hooks that call this to every claude it starts
 # (lib/session-events.sh); the hook's JSON comes on stdin and the Tower
-# session's id in CLAUDE_TOWER_SESSION_ID. It writes state/<id> and one line
-# of the record (lib/events.sh).
+# session's id in CLAUDE_TOWER_SESSION_ID. It writes state/<id>, one line of
+# the record (lib/events.sh) and, at the end of a turn, pending/<id>: what of
+# this session would be lost if it ended now (lib/stop-done.sh).
 #
 # It says nothing and always exits 0. What a UserPromptSubmit or SessionStart
 # hook prints goes into Claude's context, and a failing one is shown to the
@@ -50,6 +51,28 @@ turn() {
     [[ -z "$ENTERED" ]] || event_log "$id" state hook "$ENTERED" "" "$ts"
 }
 
+# 1 when list $1 of the payload has something in it, 0 when it is empty, and
+# "-" when an older Claude Code does not send it: not told is not empty.
+LISTED=""
+listed() {
+    LISTED=-
+    if [[ "$payload" == *"\"$1\":[]"* ]]; then
+        LISTED=0
+    elif [[ "$payload" == *"\"$1\":["* ]]; then
+        LISTED=1
+    fi
+}
+
+# Written over in place, always the same length, as hook_state_write.
+pending() {
+    local dir="$TOWER_METADATA_DIR/pending" tasks
+    listed background_tasks
+    tasks="$LISTED"
+    listed session_crons
+    [[ -d "$dir" ]] || (umask 077 && mkdir -p "$dir") || return 0
+    printf '%s %s %s\n' "$ts" "$tasks" "$LISTED" 1<>"$dir/$id"
+}
+
 case "${1:-}" in
     started)
         # Compaction restarts nothing: Claude goes on with its turn.
@@ -84,6 +107,7 @@ case "${1:-}" in
         else
             turn needs_reply
         fi
+        pending
         ;;
     interrupted) turn needs_reply ;;
     asks) turn needs_approval ;;

@@ -8,12 +8,14 @@
 #   add --force to send while a permission prompt or a question is on screen
 #
 # On success the session id is the only thing on stdout. Exit 2 for a usage
-# error, 1 when the session is unknown, not running, or showing a prompt, 3
+# error, 1 when the session is unknown, not running, showing a prompt, or did
+# not come up, 3
 # when the text was typed but not submitted (it is in the session's input).
 #
 # What is refused, and why:
-# - A dormant session. Starting it as a side effect would surprise whoever
-#   reads the list; `tower restore` is the explicit way.
+# - A dormant session, unless it is marked done. Starting it as a side effect
+#   would surprise whoever reads the list; `tower restore` is the explicit
+#   way. Tower itself stopped the done one (#271), so it starts it again.
 # - A session waiting at a permission prompt or a numbered question. Typed
 #   text lands in that menu, where a digit or "y" picks an answer nobody
 #   meant to give. --force is for when picking the answer is the point.
@@ -111,12 +113,34 @@ if ! SESSION=$(ensure_tower_prefix "$SESSION"); then
     exit 2
 fi
 
+# Held to the end: a stop must not come between the look and the Enter.
+WAS_DONE=0
+if is_session_done "$SESSION"; then
+    WAS_DONE=1
+    # Longer than another send needs to start it. Going on without the lock
+    # would type into a program that is still coming up.
+    if ! session_lock "$SESSION" 75 && command -v flock >/dev/null 2>&1; then
+        handle_error "Not sent: Tower is busy with $SESSION. Nothing was typed; send again in a minute"
+        exit 1
+    fi
+fi
 if ! session_tmux has-session -t "=$SESSION" 2>/dev/null; then
-    if has_metadata "$SESSION"; then
+    if has_metadata "$SESSION" && session_done_current "$SESSION"; then
+        # Said before it is done: nothing else shows for up to a minute.
+        echo "Starting ${SESSION#tower_} again to send to it (up to a minute)..." >&2
+        if ! session_start_for_send "$SESSION"; then
+            handle_error "Not sent: $SESSION was stopped, and $START_WHY. Nothing was typed. Look with 'tower capture $SESSION', answer it in the Navigator if it asks, then send again"
+            exit 1
+        fi
+    elif has_metadata "$SESSION"; then
         handle_error "Session is not running: $SESSION (run 'tower restore $SESSION' first)"
+        exit 1
     else
         handle_error "Session not found: $SESSION"
+        exit 1
     fi
+elif ((WAS_DONE && !FORCE)) && ! session_has_input "$SESSION" && ! session_start_for_send "$SESSION"; then
+    handle_error "Not sent: in $SESSION, $START_WHY. Nothing was typed. Look with 'tower capture $SESSION' or open it in the Navigator, then send again"
     exit 1
 fi
 
@@ -169,6 +193,9 @@ if ! session_tmux send-keys -t "$target" Enter; then
     handle_error "Could not submit the text in $SESSION"
     exit 3
 fi
+
+# Its screen shows the turn a moment later; until then this says so.
+if ((WAS_DONE)); then session_touch "$SESSION"; fi
 
 # New work: the session is no longer done (#186). Asking it to close is
 # not new work (#232).

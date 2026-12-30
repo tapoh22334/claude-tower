@@ -51,7 +51,6 @@ nav_row_tab_for() {
             NAV_ROW_TAB="done"
             return 0
             ;;
-        dormant) return 0 ;;
     esac
     # Done wins over waiting: a finished session sits at its prompt, but
     # what it wants is its summary read and the row closed, not a reply.
@@ -63,6 +62,7 @@ nav_row_tab_for() {
         NAV_ROW_TAB="done"
         return 0
     fi
+    [[ "$state" != dormant ]] || return 0
     session_attention "$sid" "$state" || return 0
     case "$ATTENTION" in
         needs_approval) NAV_ROW_TAB=ask ;;

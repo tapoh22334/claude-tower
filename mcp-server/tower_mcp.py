@@ -51,6 +51,9 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 REPO = Path(__file__).resolve().parent.parent
 TOWER_SH = os.environ.get("TOWER_SH", str(REPO / "tmux-plugin" / "scripts" / "tower.sh"))
 CLI_TIMEOUT = 60
+# A done session is started again before it is sent to, which can take a minute,
+# after another send that does the same. Cut short, a text could stay unsent.
+SEND_TIMEOUT = 160
 PUBLIC_PORT = 8765
 OWNER_GITHUB_ID = "20082385"  # tapoh22334
 CLAUDE_REDIRECT_URIS = [
@@ -84,7 +87,8 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
 - read_sessions reads many sessions in one call: each one's name, state,
   attention and Claude's last reply. Use it instead of read_session one by
   one, e.g. attention=["needs_reply"] for everything waiting for the user.
-- restore_sessions starts dormant sessions again (one, several, or all).
+- restore_sessions starts dormant sessions again (one, several, or all but
+  the done ones).
 - list_projects shows the projects a session can be started in (the
   Navigator's projects and the directories under ~/working), most recently
   active first; query narrows by words in the name or path. When the user
@@ -94,7 +98,8 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   a first prompt. Say which project you resolved before starting it.
   If prompt_delivered is false, the prompt did not go in: with attention
   needs_approval, Claude is waiting at its folder-trust dialog; tell the user.
-- send_to_session types a message into a running session and submits it.
+- send_to_session types a message into a running session and submits it. A
+  done session that was stopped is started again for it.
   Text starting with "/" runs that slash command or skill there. Confirm the
   target session and the message with the user before sending.
 - remove_session takes sessions off Tower's list (the same as deleting them
@@ -104,7 +109,9 @@ Each session has an id like tower_<uuid>, a state, and usually a name.
   which stops it. Read the session names back and
   confirm with the user before removing.
 - done=true marks a session that finished its work; summary is what it left
-  (purpose, what was done, result), done_at when. Done sessions stay listed
+  (purpose, what was done, result), done_at when. Tower stops its processes
+  soon after, so it is dormant; that is normal and needs nothing. held says
+  why one still runs (e.g. a background task has not finished). Done sessions stay listed
   until the user has heard the summary and removes them, like unread mail:
   when the user asks what is finished, use list_sessions(done=true) and read
   each summary aloud, then offer remove_session for the ones they confirm.
@@ -140,7 +147,7 @@ names, not ids.
 # --- the CLI ----------------------------------------------------------------
 
 
-def _tower(*args: str, stdin: str | None = None) -> str:
+def _tower(*args: str, stdin: str | None = None, timeout: int = CLI_TIMEOUT) -> str:
     """Run the tower CLI; its stdout on success, ToolError with stderr on failure."""
     try:
         proc = subprocess.run(
@@ -148,10 +155,10 @@ def _tower(*args: str, stdin: str | None = None) -> str:
             input=stdin,
             capture_output=True,
             text=True,
-            timeout=CLI_TIMEOUT,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired as e:
-        raise ToolError(f"tower {args[0]} timed out after {CLI_TIMEOUT}s") from e
+        raise ToolError(f"tower {args[0]} timed out after {timeout}s") from e
     if proc.returncode != 0:
         msg = _strip_ansi(proc.stderr).strip() or f"exit {proc.returncode}"
         raise ToolError(f"tower {args[0]} failed: {msg}")
@@ -217,7 +224,9 @@ def _done(s: dict[str, Any]) -> dict[str, Any]:
     """done, and for a done session when and its summary (#186)."""
     if not s.get("done"):
         return {"done": False}
-    return {"done": True, "done_at": _ago(int(s.get("done_at") or 0)), "summary": s.get("summary", "")}
+    return {"done": True, "done_at": _ago(int(s.get("done_at") or 0)), "summary": s.get("summary", ""),
+            # Why its processes have not been stopped yet (#271).
+            **({"held": s["held"]} if s.get("held") else {})}
 
 
 def _resolve(session: str, everything: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -447,7 +456,9 @@ def send_to_session(session: str, text: str, force: bool = False) -> dict[str, A
     session: id (tower_<uuid>), bare uuid, or exact name.
     force: send even while a permission prompt or question is on its screen
            (only when answering that prompt is the point).
-    A busy session takes the message after its current turn. A dormant one is refused.
+    A busy session takes the message after its current turn. A done session that
+    Tower stopped is started again first, which can take a minute (started=true
+    in the answer). Any other dormant one is refused.
     """
     s = _lookup(session)
     args = ["send", s["id"], "--text-file", "-"]
@@ -456,8 +467,9 @@ def send_to_session(session: str, text: str, force: bool = False) -> dict[str, A
     clean = _typeable(text)
     if not clean.strip():
         raise ToolError("Nothing to send: the text is empty")
-    _tower(*args, stdin=clean)
-    return {"sent": True, "id": s["id"], "name": _summary(s)["name"]}
+    _tower(*args, stdin=clean, timeout=SEND_TIMEOUT)
+    started = {"started": True} if s.get("done") and s["state"] == "dormant" else {}
+    return {"sent": True, "id": s["id"], "name": _summary(s)["name"], **started}
 
 
 WAIT_POLL = 3.0
@@ -488,7 +500,8 @@ def wait_for_session(session: str, timeout_seconds: int = 50) -> dict[str, Any]:
     Use after send_to_session to wait for the reply. When it returns done=false
     the session is still working: call it again to keep waiting.
     When done=true it carries the end of the screen and the last messages.
-    A dormant or broken session returns at once (nothing to wait for).
+    A dormant or broken session returns at once (nothing to wait for); one that
+    is marked done finished and was stopped, so it returns done=true.
     session: id (tower_<uuid>), bare uuid, or exact name.
     timeout_seconds: how long to wait in this call (5 to 300).
     """
@@ -497,6 +510,9 @@ def wait_for_session(session: str, timeout_seconds: int = 50) -> dict[str, Any]:
     deadline = _clock() + max(5, min(int(timeout_seconds), WAIT_MAX))
     while True:
         attention = s.get("attention", "")
+        if attention == "dormant" and s.get("done"):
+            return {**_summary(s), "done": True, "screen": "",
+                    "messages": _last_messages(s.get("transcript", ""), 3)}
         if attention in ("dormant", "broken"):
             return {**_summary(s), "done": False, "note": "The session is not running; nothing to wait for."}
         if attention in NEEDS_USER and not _reply_pending(s):
@@ -526,23 +542,26 @@ def _reply_pending(s: dict[str, Any]) -> bool:
 def restore_sessions(sessions: list[str] | None = None, all_dormant: bool = False) -> dict[str, Any]:
     """Start dormant sessions again.
 
-    sessions: ids, bare uuids or exact names. all_dormant: restore every dormant session instead.
+    sessions: ids, bare uuids or exact names. all_dormant: restore every dormant session instead,
+    but the done ones: Tower stopped those to free their memory. Name one to start it.
     A session already running counts as restored. Dead or lost sessions cannot be restored.
     """
     if all_dormant:
-        targets = _sessions("dormant")
+        dormant = _sessions("dormant")
+        targets = [s for s in dormant if not s.get("done")]
     else:
         if not sessions:
             raise ToolError("Give sessions, or all_dormant=true")
         targets = [_resolve(x) for x in sessions]
+    skipped = {"done_left_stopped": len(dormant) - len(targets)} if all_dormant and len(dormant) > len(targets) else {}
     if not targets:
-        return {"restored": [], "note": "No dormant sessions"}
+        return {"restored": [], "note": "No dormant sessions but done ones" if skipped else "No dormant sessions", **skipped}
     bad = [t for t in targets if t["state"] in ("dead", "lost")]
     if bad:
         names = ", ".join(_summary(t)["name"] or t["id"] for t in bad)
         raise ToolError(f"Cannot restore (directory or transcript is gone): {names}")
     _tower("restore", *[t["id"] for t in targets])
-    return {"restored": [{"id": t["id"], "name": _summary(t)["name"]} for t in targets]}
+    return {"restored": [{"id": t["id"], "name": _summary(t)["name"]} for t in targets], **skipped}
 
 
 def _projects() -> list[dict[str, Any]]:

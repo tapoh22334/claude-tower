@@ -278,6 +278,8 @@ handle_project_key() {
     return 0
 }
 
+_nav_hint_stopping() { _nav_hint "One moment: Tower is stopping it or sending to it"; }
+
 # Enter on a session row: open it. A dormant one is resumed first, so one
 # key covers "type into this session" whatever state the row is in. A row
 # Tower cannot resume (◇ running elsewhere, not registered) just gets the
@@ -295,6 +297,7 @@ open_selected() {
         focus_view
         return 0
     fi
+    session_open_begin "$selected" _nav_hint_stopping
     if ! session_tmux has-session -t "$selected" 2>/dev/null &&
         has_metadata "$selected" &&
         [[ "$(get_display_state "$selected")" != "external" ]]; then
@@ -361,17 +364,28 @@ confirm_delete_selected() {
     local selected="$1"
     local name="${selected#tower_}"
     local term_height leads=0
+    local -a loses=()
     term_height=$(_term_lines)
     groups_load
     if group_led_set "$selected"; then leads=1; fi
+    # Of what keeps a done session running, what deleting it would lose. The
+    # note outlives a session that ended by itself.
+    if rest_read "$selected" && session_tmux has-session -t "=$selected" 2>/dev/null; then
+        case "$REST_WHY" in
+            *question* | *"not sent"* | *"background task"* | *"scheduled prompt"* | *"another pane"*)
+                mapfile -t loses < <(printf 'Still running: %s\n' "$REST_WHY" | fold -s -w "$(($(_term_cols) - 3))")
+                ;;
+        esac
+    fi
 
     # Move cursor to bottom of list area and show confirmation UI
-    tput cup "$((term_height - 5 - leads))" 0 2>/dev/null || true
+    tput cup "$((term_height - 5 - leads - ${#loses[@]}))" 0 2>/dev/null || true
     echo -e "${NAV_C_HEADER}┌─ Delete Session ────────┐${NAV_C_NORMAL}"
     echo -e "│ Session: ${NAV_C_ACCENT}${name}${NAV_C_NORMAL}"
     if ((leads)); then
         printf '│ Conductor of %s (the group stays)\n' "${TOWER_GROUP_NAME[$GROUP_LED]}"
     fi
+    if ((${#loses[@]})); then printf '│ %s\n' "${loses[@]}"; fi
     printf "│ Confirm? [y/n]: "
 
     local confirm=""

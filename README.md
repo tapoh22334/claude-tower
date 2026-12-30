@@ -164,6 +164,15 @@ under the header shows each tab's count.
 - **Done** — marked done (✔), or its directory or transcript is gone (✗ / ?):
   read it and close it with `D`.
 
+Tower stops the processes of a done session about a minute after its last
+change, to free their memory. The row, the summary and the conversation stay:
+`Enter` and `tower send` start it again where it ended. It is not stopped while
+something would be lost — a turn or a background task is running, a prompt or a
+watch is scheduled, a question is on its screen, its input holds unsent text, a
+terminal has it open — and the card says which. A session reopened after it was
+done is left alone for 30 minutes. Sessions marked done before Tower did this
+keep running until `tower stop --done`.
+
 A filtered tab keeps the project rows of the sessions it shows, and every key
 works on it as on All. The row under the cursor stays until the cursor leaves
 it, even after it stops matching. `/`, `f`, `n` and `N` go back to All, since
@@ -191,6 +200,8 @@ tower project new bar          # ~/working/bar + git init + first session
 tower list --long              # id, state, name, title, dir, transcript (tab-separated)
 tower list --state dormant     # just the ids in that state, one per line
 tower restore <id> <id> ...    # restore several; one failing does not stop the rest
+tower stop --done --dry-run    # which done sessions can be stopped, and why the others not
+tower stop --done              # stop them now: result, id, name, reason (tab-separated)
 
 tower group new "Payments" --conductor <id>   # put sessions in a group (below)
 tower open ~/working/foo --group Payments      # new session in that group
@@ -394,6 +405,7 @@ export CLAUDE_TOWER_LIST_JSON_TTL=10   # seconds `tower list --json` reuses its 
 export CLAUDE_TOWER_NAV_IDLE_GAP=60     # quiet period between list rebuilds while no terminal is attached
 export CLAUDE_TOWER_HOOKS=1             # 0: start Claude without Tower's hooks; 1: CLAUDE_TOWER_PROGRAM is a wrapper that passes --settings on
 export CLAUDE_TOWER_EVENTS_KEEP_MONTHS=24   # months of the session record to keep
+export CLAUDE_TOWER_STOP_DONE=1         # 0: do not stop a session because it is done
 export CLAUDE_TOWER_DEBUG=1            # verbose logging
 ```
 
@@ -430,7 +442,8 @@ program is not called `claude` (unless `CLAUDE_TOWER_HOOKS=1`), when
 `CLAUDE_TOWER_PROGRAM` already has `--settings`, and with
 `CLAUDE_TOWER_HOOKS=0`. The state of such a session is read from its screen, as
 is that of a session started before Tower had hooks, until it is restarted.
-`tower list --json` says which it is (`"hooks"`).
+`tower list --json` says which it is (`"hooks"`), and for a done session that
+still runs why it was not stopped (`"held"`).
 
 The record is `~/.claude-tower/metadata/events/events-YYYY-MM.jsonl`, one JSON
 object per line, 512 bytes at most. Ignore keys and events you do not know; a
@@ -442,7 +455,7 @@ object per line, 512 bytes at most. Ignore keys and events you do not know; a
 | `state` | `run`, `state`, `input` when it changed | `working`, `background`, `needs_reply` or `needs_approval` |
 | `from` `peer` | `input` | who sent the prompt: `owner`, `session` (`peer` is its id) or `auto` (Claude Code itself) |
 | `why` `cid` | `run` | `start`, `resume` or `clear`; Claude's own session id |
-| `project` | `created`, `done`, `undone`, `removed` | project directory |
+| `project` | `created`, `done`, `undone`, `stopped`, `removed` | project directory |
 | `created` | `done`, `removed` | when the session was registered |
 | `renew` | `done` | `true` when it was done already and only the summary changed |
 | `done` | `removed` | whether it was marked done |
@@ -451,7 +464,8 @@ Lines are nearly in the order of their times, not exactly: sort by `ts` if you
 need the last one.
 
 Events: `created`, `run` (Claude started), `input` (a prompt), `state`, `end`
-(Claude ended), `done`, `undone`, `removed`.
+(Claude ended), `done`, `undone`, `stopped` (Tower ended a done session's
+processes), `removed`.
 
 A prompt sent with `tower send` or `tower open --prompt` counts as `session`
 when the command runs inside a Claude session, and as `owner` otherwise. A

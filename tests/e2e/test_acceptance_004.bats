@@ -195,7 +195,8 @@ _press_r() {
     _shows "$bad" "○"
     run _launched "$bad"
     [ "$status" -ne 0 ]
-    grep -q "Started 1, 1 failed" "$OUT"
+    # Under the list until the next key (#271).
+    [ "$NAV_FOOT_MSG" = "Started 1, 1 failed" ]
 }
 
 @test "画面の行と選択の記録が一致しないときは、何も起動しない" {

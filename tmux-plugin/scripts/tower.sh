@@ -12,6 +12,7 @@
 #   send        Type a message (or /skill) into a running session
 #   rename      Set or clear a session's Navigator display name
 #   done        Mark a session done with a summary (or show / clear it)
+#   stop        End a done session's processes, keeping it listed
 #   open        Start a new session in a directory (optional initial prompt)
 #   ask         Put one question to a throwaway Claude in a directory
 #   group       Group sessions and name each group's conductor
@@ -53,7 +54,7 @@ show_help() {
     cat <<'EOF'
 claude-tower - Parallel Claude Code Orchestrator
 
-Usage: tower.sh list|capture|send|add|rename|done|open|ask|group|profile|project new|project add|project rm|project list|delete|restore|tile|help
+Usage: tower.sh list|capture|send|add|rename|done|stop|open|ask|group|profile|project new|project add|project rm|project list|delete|restore|tile|help
 
 Commands:
   (default)     Launch Navigator UI
@@ -62,11 +63,13 @@ Commands:
     --json        JSON array: id state wait name title dir transcript last_activity
     --state S     Only state S (dormant, active, busy, dead, ...): ids only
     --done        Only sessions marked done (ids only without --json)
+    --not-done    Only the others
     --group G     Only sessions in group G (name or id)
   capture       Print the last lines of a running session's screen
     SESSION_ID    Session to read
     --lines N     How many non-empty lines (default 40)
-  send          Type a message into a running session and submit it
+  send          Type a message into a running session and submit it; a done
+                session that was stopped is started again first
     SESSION_ID TEXT       Text to send; a /skill command works the same way
     --text-file PATH      Text from a file (- = stdin)
     --force               Send even while a permission prompt is on screen
@@ -81,6 +84,15 @@ Commands:
     --show                Print the summary
     --clear               Take the done mark off
     --session ID          Target session (required outside a Tower pane)
+  stop          End the processes of done sessions to free their memory. They
+                stay listed as done; opening one continues its conversation.
+                Tower does this by itself a minute after a session is done,
+                unless something would be lost (see its card). This is for
+                sessions done before, or to not wait. Prints per session:
+                stopped, later (once the reason is gone) or kept; id; name; reason
+    SESSION_ID...         Done sessions to stop
+    --done                Every done session
+    --dry-run             Only print what would be done
   open          Start a new session in a directory (in the background)
     DIR           Project directory
     --prompt TEXT        First prompt for the new session
@@ -151,7 +163,7 @@ Session States:
   ◉ Running     Claude is actively working
     Idle        Claude is waiting for input (no icon)
   ! Exited      Claude process has exited
-  ○ Dormant     Session needs restoration
+  ○ Dormant     Not running; restore starts it again
   ✔ Done        Finished; read its summary, then delete it
 
 Key Bindings (in Navigator):
@@ -215,6 +227,10 @@ main() {
         done)
             shift
             exec "$SCRIPT_DIR/session-done.sh" "$@"
+            ;;
+        stop)
+            shift
+            exec "$SCRIPT_DIR/session-stop.sh" "$@"
             ;;
         open)
             shift

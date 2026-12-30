@@ -1,0 +1,37 @@
+./mcp-server/.venv/lib/python3.11/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+============================= test session starts ==============================
+platform linux -- Python 3.11.15, pytest-9.2.0, pluggy-1.7.0 -- ./mcp-server/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: ./mcp-server
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, platformdirs-4.14.9, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 107 items / 96 deselected / 11 selected
+
+tests/test_tower_mcp.py::test_restore_all_dormant_leaves_the_done_ones_stopped PASSED [  9%]
+tests/test_tower_mcp.py::test_restore_by_id_starts_a_done_one PASSED     [ 18%]
+tests/test_tower_mcp.py::test_wait_on_a_stopped_done_session_is_done PASSED [ 27%]
+tests/test_tower_mcp.py::test_held_says_why_a_done_session_still_runs PASSED [ 36%]
+tests/test_tower_mcp.py::test_list_sessions_says_which_are_done_with_the_summary PASSED [ 45%]
+tests/test_tower_mcp.py::test_list_sessions_done_only PASSED             [ 54%]
+tests/test_tower_mcp.py::test_read_sessions_carries_done_and_summary PASSED [ 63%]
+tests/test_tower_mcp.py::test_mark_session_done_hands_the_summary_to_tower_done PASSED [ 72%]
+tests/test_tower_mcp.py::test_mark_session_done_refuses_an_empty_summary PASSED [ 81%]
+tests/test_tower_mcp.py::test_mark_session_done_clear_takes_the_mark_off PASSED [ 90%]
+tests/test_tower_mcp.py::test_mark_session_done_is_a_tool_and_explained PASSED [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.11/site-packages/fastmcp/server/auth/providers/jwt.py:10
+  ./mcp-server/.venv/lib/python3.11/site-packages/fastmcp/server/auth/providers/jwt.py:10: AuthlibDeprecationWarning: authlib.jose module is deprecated, please use joserfc instead.
+  It will be compatible before version 2.0.0.
+    from authlib.jose import JsonWebKey, JsonWebToken
+
+.venv/lib/python3.11/site-packages/authlib/integrations/httpx_client/assertion_client.py:5
+  ./mcp-server/.venv/lib/python3.11/site-packages/authlib/integrations/httpx_client/assertion_client.py:5: AuthlibDeprecationWarning: The httpx module is deprecated; please use httpx2 instead.
+    from ._compat import httpx2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================ 11 passed, 96 deselected, 2 warnings in 0.93s =================

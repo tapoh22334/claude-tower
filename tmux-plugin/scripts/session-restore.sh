@@ -26,6 +26,7 @@ if [[ $# -gt 0 ]]; then
             failed=1
             continue
         fi
+        session_open_begin "$session_id"
         # Already running is the goal reached, not a failure: a retry after a
         # partial run must not turn the whole call red.
         if session_tmux has-session -t "$session_id" 2>/dev/null; then

@@ -278,6 +278,33 @@ def test_restore_all_dormant_asks_the_cli_for_the_dormant_ones(fake_tower):
     assert "list --json --state dormant" in fake_tower.log.read_text()
 
 
+def test_restore_all_dormant_leaves_the_done_ones_stopped(fake_tower):
+    r = tower_mcp.restore_sessions(all_dormant=True)
+    assert "tower_bbb" not in (fake_tower.dir / "restored.txt").read_text()
+    assert r["done_left_stopped"] == 1
+
+
+def test_restore_by_id_starts_a_done_one(fake_tower):
+    r = tower_mcp.restore_sessions(["tower_bbb"])
+    assert "tower_bbb" in (fake_tower.dir / "restored.txt").read_text()
+    assert "done_left_stopped" not in r
+
+
+def test_wait_on_a_stopped_done_session_is_done(fake_tower, monkeypatch):
+    monkeypatch.setattr(tower_mcp, "_one", lambda sid: {
+        "id": sid, "state": "dormant", "attention": "dormant", "wait": "", "name": "n", "title": "t",
+        "dir": "/w", "transcript": "", "last_activity": NOW, "done": True, "done_at": NOW, "summary": "結果: 完了"})
+    r = tower_mcp.wait_for_session("tower_bbb", timeout_seconds=5)
+    assert r["done"] is True and r["summary"] == "結果: 完了"
+
+
+def test_held_says_why_a_done_session_still_runs():
+    s = {"id": "a", "state": "active", "name": "n", "title": "", "dir": "/w", "done": True, "done_at": NOW,
+         "summary": "x", "held": "a background task has not finished"}
+    assert tower_mcp._summary(s)["held"] == "a background task has not finished"
+    assert "held" not in tower_mcp._summary({**s, "held": ""})
+
+
 def test_restore_needs_a_target(fake_tower):
     with pytest.raises(ToolError, match="all_dormant"):
         tower_mcp.restore_sessions()

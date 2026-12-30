@@ -688,7 +688,7 @@ show_help() {
     echo "  Actions:"
     echo "    Enter / i  Open the session (resumes a ○ dormant one first);"
     echo "               on a project row, type its first instruction (↵ starts)"
-    echo "    r          Start ○/• dormant session(s), stay in the list"
+    echo "    r          Start the ○/• session; on a project, all but ✔ done"
     echo "    a          Add session (starts in the cursor's project and group)"
     echo "    c          Copy: new session that continues this conversation"
     echo "    D          Delete from Tower (transcript kept); a project, a group"
