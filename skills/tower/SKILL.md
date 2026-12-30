@@ -77,6 +77,10 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 2. `$TOWER done --summary-file -` に要約を標準入力で渡す。現在のセッションが対象になる。
    Tower の pane の外では `--session <id>` が必要である。
 3. 印を外すときは `$TOWER done --clear` を呼ぶ。印は、`tower send` で新しい指示を送ったときも外れる。`/safe-close` は閉じる依頼であり、新しい指示ではないため、送っても外れない。
+4. 完了のセッションのプロセスは、応答とバックグラウンドの処理が終わり、変化のない時間が約 1 分続くと、Tower が停止する。
+   一覧の印・要約・会話は残る。完了のまま休眠になっているのは正常な状態である。そのため、復元しない。
+   停止していない理由は `$TOWER list --json` の `held` にある。すぐに停止するときは `$TOWER stop <id>` を呼ぶ。
+   全部を対象にするなら、先に `$TOWER stop --done --dry-run` の一覧を本人に見せる。
 
 ## グループと指揮者
 
@@ -152,7 +156,8 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
 
 ## まとめて復元する
 
-1. `$TOWER list --state dormant` で、休眠中(○)のセッションの id を得る。
+1. `$TOWER list --state dormant --not-done` で、休眠中(○)のセッションの id を得る。完了のセッションは、
+   Tower がメモリを空けるために停止したものである。そのため、本人が指定したときだけ復元する。
 2. 得た id をすべて 1 回の `$TOWER restore <id> <id> ...` に渡す。1 件が失敗しても
    残りは復元される。失敗があれば終了コードが 1 になる。
 3. 状態が dead(ディレクトリが消えた)と lost(transcript が消えた)のセッションは
@@ -172,7 +177,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
      | `background` | 作業は終わったが、バックグラウンドのシェルかエージェントが実行中である。終われば Claude が自分で再開することが多い |
      | `needs_reply` | 作業が終わり、何も実行されていない。次の指示を待っている |
      | `needs_approval` | 許可の確認か選択肢が画面に表示されている |
-     | `dormant` | 休眠中である |
+     | `dormant` | 休眠中である。`done` が true なら、完了したので Tower が停止したものである |
      | `broken` | ディレクトリか transcript が存在しない |
 
    - 本人の対応が要るのは `needs_reply` と `needs_approval` だけである。`state` が `busy` でも
@@ -186,6 +191,7 @@ TOWER="${CLAUDE_TOWER_DIR:-$HOME/.tmux/plugins/claude-tower/tmux-plugin}/scripts
    `/<skill> ...` で始めればスキルを使わせられる。
    - 作業中のセッションにも送れる。Claude は受け取った文を、今の作業が終わってから読む。
    - 休眠中のセッションには送れない(exit 1)。先に `$TOWER restore <id>` で復元する。
+     完了のセッションには、そのまま送れる。Tower が再開する。そのあと文を送り、完了の印を外す。最大で約 1 分かかる。
    - 許可の確認や選択肢が画面に表示されているセッションには送れない(exit 1)。送った文が
      その回答になるためである。回答を送ることが目的のときだけ `--force` を付ける。
    - 文を入力してから Enter を押すまでに許可の確認が表示されたときは、`send` は Enter を押さずに exit 3 で終了する。

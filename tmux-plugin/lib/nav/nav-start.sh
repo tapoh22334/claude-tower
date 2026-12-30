@@ -5,8 +5,9 @@
 # _nav_hint (nav-actions.sh).
 #
 # r means one thing on every row: start the dormant sessions under the
-# cursor. Under a session row that is the session itself; under a project
-# row it is every session listed in that project. Enter also resumes a
+# cursor. Under a session row that is the session itself, done or not; under
+# a project row it is every session listed in that project but the done
+# ones, which Tower stopped to free their memory (#271). Enter also resumes a
 # dormant row, but then moves the focus into it — r is for waking several
 # in a row while the focus stays in the list.
 
@@ -82,7 +83,8 @@ _start_one_session() {
 NAV_START_COUNT=0
 start_under_cursor() {
     local shown="${1:-}" selected id dir group state index started=0 failed=0
-    local -a ids=()
+    local -a ids=() found=()
+    local skipped=0
     NAV_START_COUNT=0
     selected=$(get_nav_selected)
     # Starting runs claude, so act only on the row the person sees: a stale
@@ -97,8 +99,14 @@ start_under_cursor() {
     if _row_is_project "$shown"; then
         dir=$(_row_project_dir "$shown")
         group="${shown#dir@}"
-        mapfile -t ids < <(_startable_in_project "$dir" "${group%%:*}")
-        if ((${#ids[@]} == 0)); then
+        mapfile -t found < <(_startable_in_project "$dir" "${group%%:*}")
+        for id in "${found[@]+"${found[@]}"}"; do
+            if is_session_done "$id"; then skipped=$((skipped + 1)); else ids+=("$id"); fi
+        done
+        if ((${#ids[@]} == 0 && skipped > 0)); then
+            # Stays until the next key: too long for a hint that goes by itself.
+            NAV_FOOT_MSG="Only done sessions are dormant here; r skips them, Enter opens one"
+        elif ((${#ids[@]} == 0)); then
             _nav_hint "No dormant session in this project"
         else
             _nav_hint "Starting ${#ids[@]} session(s)…"
@@ -139,6 +147,8 @@ start_under_cursor() {
     if _row_is_project "$shown"; then
         if ((failed > 0)); then
             _nav_hint "Started ${started}, ${failed} failed${NAV_START_ERR:+: $NAV_START_ERR}"
+        elif ((skipped > 0)); then
+            NAV_FOOT_MSG="Started ${started} session(s), ${skipped} done left stopped"
         else
             _nav_hint "Started ${started} session(s)"
         fi

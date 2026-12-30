@@ -29,9 +29,9 @@
 | 確認か質問が出ている | `a question on its screen waits for your answer` |
 | 送信していない文がある | `its input holds text that was not sent` |
 | バックグラウンドの処理がある | `a background task has not finished` |
-| 予約か watch がある | `a scheduled prompt or a watch is still set` |
 | 端末で開いている | `a terminal has it open` |
 | 別のペインかウィンドウがある | `it has another pane or window` |
+| 予約か watch がある | `a scheduled prompt or a watch is still set` |
 | 再開できない | `it could not be reopened: its transcript or directory is gone` |
 | 画面を読めない | `Tower cannot read its screen` |
 | 停止の対象でない | `Tower does not stop it by itself (tower stop --done does)` |

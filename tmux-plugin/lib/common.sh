@@ -1433,6 +1433,7 @@ delete_metadata() {
     rm -f "${TOWER_METADATA_DIR}/${session_id}.done" 2>/dev/null || true
     hook_state_clear "$session_id"
     session_sender_clear "$session_id"
+    stop_done_forget "$session_id"
 }
 
 # ----------------------------------------------------------------------------
@@ -2354,6 +2355,8 @@ start_claude_session() {
         disown 2>/dev/null || true
     fi
 
+    # Opened again after it was done: it is stopped again when left (#271).
+    if is_session_done "$session_id"; then stop_done_queue "$session_id"; fi
     handle_success "Session started: ${claude_id:0:7}"
 }
 
@@ -2616,4 +2619,6 @@ source "${BASH_SOURCE[0]%/*}/account-dialog.sh"
 source "${BASH_SOURCE[0]%/*}/groups.sh"
 # shellcheck source=group-notices.sh
 source "${BASH_SOURCE[0]%/*}/group-notices.sh"
+# shellcheck source=stop-done.sh
+source "${BASH_SOURCE[0]%/*}/stop-done.sh"
 TOWER_TRUST_WATCH="$(cd "${BASH_SOURCE[0]%/*}/../scripts" && pwd)/trust-watch.sh"

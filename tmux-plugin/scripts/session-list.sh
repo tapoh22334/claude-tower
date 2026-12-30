@@ -25,6 +25,8 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #                 seconds, 0 when not done) and summary ("" when not done).
 #                 group (name), group_id and conductor (true for the one
 #                 that conducts it; "" and false when in no group, #239).
+#                 held: why a done session is not stopped yet (#271); ""
+#                 when it is stopped, about to be, or not to be stopped.
 #                 wait is the older, raw signal (input, permission, question;
 #                 "" when working or not running). attention is the answer to
 #                 "does it need a person" (see lib/session-attention.sh): only
@@ -37,6 +39,8 @@ source "$SCRIPT_DIR/../lib/common.sh"
 #   --state S     only sessions in state S; without --long or --json, prints
 #                 the ids one per line, ready to hand to `tower restore`
 #   --done        only sessions marked done (#186); combines like --state
+#   --not-done    only the others, as --state dormant --not-done: what to
+#                 start again, without those Tower stopped (#271)
 #   --group G     only the sessions in group G (name or id); like --state
 # A bare FORMAT word (raw, pretty) keeps the old behaviour; `json` is the
 # same as --json.
@@ -61,6 +65,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --state=*) want_state="${1#--state=}" ;;
         --done) want_done=1 ;;
+        --not-done) want_done=-1 ;;
         --group)
             [[ $# -ge 2 && -n "$2" ]] || {
                 handle_error "--group needs a group name or id"
@@ -125,7 +130,7 @@ if [[ -n "$only_id" ]] && ((!json)); then
     exit 2
 fi
 if [[ -n "$only_id" ]] && { [[ -n "$want_state$want_group" ]] || ((want_done)); }; then
-    handle_error "--id cannot be combined with --state, --done or --group"
+    handle_error "--id cannot be combined with --state, --done, --not-done or --group"
     exit 2
 fi
 
@@ -159,7 +164,7 @@ _json_line() {
     esac
     # Bare call: it answers in globals.
     session_attention "$session_id" "$state"
-    local shared="" done=false done_at=0 summary=""
+    local shared="" done=false done_at=0 summary="" held=""
     # Asked only of a row that shares: the answer costs a fork.
     is_conversation_shared "$session_id" && shared=$(shared_conversation_with "$session_id")
     if session_done_current "$session_id"; then
@@ -167,6 +172,10 @@ _json_line() {
         done_at=$(session_done_at "$session_id")
         [[ "$done_at" =~ ^[0-9]+$ ]] || done_at=0
         summary=$(session_done_summary "$session_id") || summary=""
+        case "$state" in
+            dormant | dead | lost) ;;
+            *) if rest_read "$session_id"; then held="$REST_WHY"; fi ;;
+        esac
     fi
     # The project it is listed under: a worktree's repository.
     local project=""
@@ -182,16 +191,16 @@ _json_line() {
     profile_of_set "$session_id" && prof="$PROFILE_OF"
     local -a q=()
     local v
-    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid" "$project" "$prof"; do
+    for v in "$session_id" "$state" "$wait" "$name" "$title" "$dir" "$jsonl" "$ATTENTION" "$shared" "$summary" "$group" "$gid" "$project" "$prof" "$held"; do
         _json_str_set "$v"
         q+=("$JSON_STR")
     done
-    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s,"project":%s,"hooks":%s,"profile":%s}' \
+    printf '{"id":%s,"state":%s,"wait":%s,"name":%s,"title":%s,"dir":%s,"transcript":%s,"last_activity":%s,"attention":%s,"shells":%s,"agents":%s,"shares_conversation_with":%s,"done":%s,"done_at":%s,"summary":%s,"group":%s,"group_id":%s,"conductor":%s,"project":%s,"hooks":%s,"profile":%s,"held":%s}' \
         "${q[0]}" "${q[1]}" "${q[2]}" \
         "${q[3]}" "${q[4]}" "${q[5]}" \
         "${q[6]}" "$activity" "${q[7]}" \
         "${ATTENTION_SHELLS:-0}" "${ATTENTION_AGENTS:-0}" "${q[8]}" \
-        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor" "${q[12]}" "$ATTENTION_HOOKED" "${q[13]}"
+        "$done" "$done_at" "${q[9]}" "${q[10]}" "${q[11]}" "$conductor" "${q[12]}" "$ATTENTION_HOOKED" "${q[13]}" "${q[14]}"
 }
 
 # The plain --json is kept for a few seconds and handed to every caller in
@@ -307,7 +316,8 @@ if ((long || json || want_done)) || [[ -n "$want_state$want_group" ]]; then
             group_of_set "$session_id" || continue
             [[ "$GROUP_OF" == "$want_group" ]] || continue
         fi
-        ((want_done)) && ! session_done_current "$session_id" && continue
+        if ((want_done == 1)) && ! session_done_current "$session_id"; then continue; fi
+        if ((want_done == -1)) && session_done_current "$session_id"; then continue; fi
         if ((json)); then
             ((first)) || echo ","
             first=0

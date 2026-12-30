@@ -275,7 +275,47 @@ show_done_card() {
         echo "  $line"
     done <<<"$summary"
     echo ""
+    done_card_line_set "$session_id"
+    [[ -n "$DONE_CARD_LINE" ]] && echo "  $DONE_CARD_LINE"
     echo -e "  ${C_PANE}i / Enter: open the session    D: delete it once you have checked${C_RESET}"
+}
+
+# Whether done session $1 still runs, as the card shows it, into
+# DONE_CARD_LINE: why it does, or that it is stopped (#271). Empty while it
+# only waits to be stopped: there is nothing to do about that.
+DONE_CARD_LINE=""
+done_card_line_set() {
+    DONE_CARD_LINE=""
+    if session_tmux has-session -t "=$1" 2>/dev/null; then
+        if ! rest_read "$1"; then
+            DONE_CARD_LINE="Still running: Tower does not stop it by itself (tower stop --done does)"
+        elif [[ -n "$REST_WHY" ]]; then
+            DONE_CARD_LINE="Still running: $REST_WHY"
+        fi
+        return 0
+    fi
+    case "$(get_display_state "$1")" in
+        dormant) DONE_CARD_LINE="Stopped. Opening it continues the conversation." ;;
+        external) DONE_CARD_LINE="It runs outside Tower." ;;
+        dead | lost) DONE_CARD_LINE="Stopped. It cannot be reopened: its transcript or directory is gone." ;;
+    esac
+}
+
+# What the card of done session $1 depends on, into DONE_KEY: the mark, whether
+# it runs, and why. Asked every two seconds, so it leaves out the state of a
+# stopped one, which costs most of a second to tell.
+DONE_KEY=""
+done_card_key_set() {
+    local runs=0
+    if session_tmux has-session -t "=$1" 2>/dev/null; then runs=1; fi
+    if rest_read "$1"; then runs+=":$REST_WHY"; else runs+="-"; fi
+    # Claude outlives its pane by a second or two, and looks like one outside
+    # Tower until then: such a line is asked again.
+    if [[ "$runs" == 0* && "$DONE_CARD_LINE" == "It runs outside"* ]]; then
+        done_card_line_set "$1"
+        runs+=":$DONE_CARD_LINE"
+    fi
+    DONE_KEY="__done_$1_$(session_done_at "$1")_${runs}__"
 }
 
 # Show dormant session info
@@ -393,17 +433,21 @@ main_loop() {
                 last_attached="__project_${selected}__"
                 last_card_at=$SECONDS
             fi
-        elif view_shows_done_card "$selected"; then
+        elif view_shows_done_card "$selected" ||
+            { is_session_done "$selected" && has_metadata "$selected" &&
+                ! session_tmux has-session -t "=$selected" 2>/dev/null; }; then
             # A done session, browsed from the list: its summary, not its
             # screen. Drawn once per selection; i/Enter moves the focus to
             # this pane, and the next poll attaches as for any session.
-            # Keyed on the mark's time too, so a summary written again while
-            # the cursor rests here is redrawn.
-            local done_key
-            done_key="__done_${selected}_$(session_done_at "$selected")__"
-            if [[ "$last_attached" != "$done_key" ]]; then
-                show_done_card "$selected"
-                last_attached="$done_key"
+            # Looked at again every two seconds: while the cursor rests here
+            # the session can be stopped, started, or its summary rewritten.
+            if [[ "$last_attached" != "__done_${selected}_"* ]] || ((SECONDS - last_card_at >= 2)); then
+                last_card_at=$SECONDS
+                done_card_key_set "$selected"
+                if [[ "$last_attached" != "$DONE_KEY" ]]; then
+                    show_done_card "$selected"
+                    last_attached="$DONE_KEY"
+                fi
             fi
         elif ! session_tmux has-session -t "$selected" 2>/dev/null; then
             # Session doesn't exist in tmux - check if dormant

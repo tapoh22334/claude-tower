@@ -140,6 +140,8 @@ case "$MODE" in
         if ((was_done)); then renew=true; fi
         session_event "done" "$SESSION" ",\"renew\":$renew"
         # Its group's conductor hears about it (#239), from another process.
+        # Its processes end once nothing would be lost by it (#271).
+        if session_tmux has-session -t "=$SESSION" 2>/dev/null; then stop_done_queue "$SESSION"; fi
         if ((!was_done)); then group_notice_done "$SESSION" "$SUMMARY" || true; fi
         ;;
 esac

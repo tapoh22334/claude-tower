@@ -65,6 +65,10 @@ export TOWER_TERM_LINES="${TOWER_TERM_LINES:-24}"
 # test of the cache turns it on.
 export CLAUDE_TOWER_LIST_JSON_TTL="${CLAUDE_TOWER_LIST_JSON_TTL:-0}"
 
+# A done session is stopped by a background process a minute later (#271).
+# Off for every test but those of it: it would outlive the test that marked one.
+export CLAUDE_TOWER_STOP_DONE="${CLAUDE_TOWER_STOP_DONE:-0}"
+
 # The Navigator skips its own rebuilds while no terminal is attached (#226).
 # The integration and e2e tests drive detached Navigators and wait for those
 # rebuilds, so they rebuild regardless; the tests of the skip stub
